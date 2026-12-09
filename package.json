@@ -197,7 +197,7 @@
     "ipaddr.js": "2.5.0",
     "jose": "6.2.12",
     "kafkajs": "2.2.4",
-    "mongodb": "7.6.0",
+    "mongodb": "7.10.0",
     "mysql2": "3.24.4",
     "pg": "8.23.0",
     "read-excel-file": "9.3.10",
