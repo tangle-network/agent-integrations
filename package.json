@@ -34,6 +34,11 @@
       "import": "./dist/connectors/index.js",
       "default": "./dist/connectors/index.js"
     },
+    "./voice": {
+      "types": "./dist/voice/index.d.ts",
+      "import": "./dist/voice/index.js",
+      "default": "./dist/voice/index.js"
+    },
     "./connectors/oauth": {
       "types": "./dist/connectors/oauth.d.ts",
       "import": "./dist/connectors/oauth.js",

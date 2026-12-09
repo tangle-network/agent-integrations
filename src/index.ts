@@ -45,6 +45,7 @@ export * from './passthrough.js'
 export * from './presets.js'
 export * from './connect/index.js'
 export * from './middleware/index.js'
+export * from './voice/index.js'
 
 export class InMemoryConnectionStore implements IntegrationConnectionStore {
   private readonly connections = new Map<string, IntegrationConnection>()

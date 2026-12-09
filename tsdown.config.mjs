@@ -10,6 +10,7 @@ const config = {
     runtime: 'src/runtime.ts',
     specs: 'src/specs/index.ts',
     'connectors/index': 'src/connectors/index.ts',
+    'voice/index': 'src/voice/index.ts',
     'connectors/oauth': 'src/connectors/oauth.ts',
     hub: 'src/hub.ts',
     sandbox: 'src/sandbox.ts',
