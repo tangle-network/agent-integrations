@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.7
+
+- fix(deps): raise mongodb to 7.10.0 for its SRV, PLAIN and credential-disclosure fixes
+- chore(deps): bump fast-xml-parser from 5.12.0 to 5.12.1
+- Raise vitest to 5.0.3 for two @vitest/mocker advisories (#456)
+- feat(phony): delete agents, give existing agents knowledge, and answer the tool doubts from ph0ny's code (#455)
+
 ## 1.0.6
 
 - chore(phony): regenerate bundled manifests for get_pricing and get_credits
