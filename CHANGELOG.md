@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+
+- feat: add provider-neutral voice contracts
+
 ## 1.0.7
 
 - fix(deps): raise mongodb to 7.10.0 for its SRV, PLAIN and credential-disclosure fixes
