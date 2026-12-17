@@ -42,7 +42,7 @@ describe('twitter adapter manifest', () => {
     })
   })
 
-  it('requests the OAuth scopes required for reads, writes, and future media uploads', () => {
+  it('requests the OAuth scopes required for reads, writes, and media uploads', () => {
     const auth = twitterConnector.manifest.auth
     if (auth.kind !== 'one_of') throw new Error('unreachable')
     const oauth = auth.options.find((option) => option.kind === 'oauth2')
