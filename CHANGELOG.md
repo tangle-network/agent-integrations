@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10
+
+- fix(twitter): let a media download outlast the 30-second header limit
+
 ## 1.0.9
 
 - feat(twitter): upload a post's media by URL once the post is approved
