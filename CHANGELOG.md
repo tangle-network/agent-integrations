@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9
+
+- feat(twitter): upload a post's media by URL once the post is approved
+- feat(twitter): upload images and video to X and attach them to posts
+
 ## 1.0.8
 
 - feat: add provider-neutral voice contracts
