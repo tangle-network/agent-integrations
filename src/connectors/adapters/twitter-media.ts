@@ -56,6 +56,8 @@ const EXTENSION_TYPE: Record<string, string> = {
 /** Segments well under X's 8 MB cap keep each APPEND request short. */
 export const X_MEDIA_SEGMENT_BYTES = 4 * 1024 * 1024
 const MAX_REDIRECTS = 3
+const SOURCE_HEADERS_MS = 30_000
+const SOURCE_TRANSFER_MS = 30 * 60_000
 const DEFAULT_PROCESSING_WAIT_MS = 90_000
 
 export interface XMediaUploadInput {
@@ -215,10 +217,20 @@ async function openSource(raw: string, doFetch: typeof fetch): Promise<OpenedSou
   let current = sourceUrl(raw)
   for (let hop = 0; ; hop += 1) {
     let res: Response
+    // A fetch signal also governs the body, which streams to X for as long as the upload takes, so the
+    // 30-second limit covers only the wait for headers and a separate cap bounds the whole transfer.
+    const headers = new AbortController()
+    const headerTimer = setTimeout(() => headers.abort(new Error('no response headers within 30 s')), SOURCE_HEADERS_MS)
     try {
-      res = await doFetch(current.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(30_000) })
+      res = await doFetch(current.href, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.any([headers.signal, AbortSignal.timeout(SOURCE_TRANSFER_MS)]),
+      })
     } catch (cause) {
       invalid(`could not fetch ${current.origin}${current.pathname} (${(cause as Error)?.message ?? 'network error'})`)
+    } finally {
+      clearTimeout(headerTimer)
     }
     if (res.status >= 300 && res.status < 400) {
       void res.body?.cancel().catch(() => {})
