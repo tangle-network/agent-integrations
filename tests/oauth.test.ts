@@ -187,6 +187,44 @@ describe('OAuth token helpers', () => {
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['Slack', { ok: false, error: 'invalid_refresh_token' }, 'invalid_refresh_token'],
+    ['Slack', { ok: false, error: 'internal_error' }, 'internal_error'],
+    ['Reddit', { error: 'invalid_grant', error_description: 'refresh token r-7f3a is spent' }, 'invalid_grant'],
+  ] as const)('keeps the error code of a 200 refusal from %s, without its description', async (_provider, answer, code) => {
+    const fetchImpl = (async () => Response.json(answer)) as typeof fetch
+
+    const refused = refreshAccessToken({
+      tokenUrl: 'https://oauth.example/token',
+      clientId: 'c-7f3a',
+      clientSecret: 's-7f3a',
+      refreshToken: 'r-7f3a',
+      fetchImpl,
+    })
+
+    await expect(refused).rejects.toThrow(
+      new Error(`OAuth refresh returned no access_token: {"error":"${code}"}`),
+    )
+  })
+
+  it.each([
+    ['a numeric error', { message: 'Unauthorized', error: 401 }],
+    ['an error that is prose', { error: 'The refresh token was revoked by the user' }],
+    ['no error', { ok: true }],
+  ] as const)('reports a 200 without a token and with %s as no access_token alone', async (_why, answer) => {
+    const fetchImpl = (async () => Response.json(answer)) as typeof fetch
+
+    const refused = refreshAccessToken({
+      tokenUrl: 'https://oauth.example/token',
+      clientId: 'c-7f3a',
+      clientSecret: 's-7f3a',
+      refreshToken: 'r-7f3a',
+      fetchImpl,
+    })
+
+    await expect(refused).rejects.toThrow(new Error('OAuth refresh returned no access_token'))
+  })
+
   it.each(['exchange', 'refresh'] as const)(
     'form-encodes spaces and Unicode for client_secret_basic %s',
     async (operation) => {
