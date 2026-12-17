@@ -132,7 +132,7 @@ async function requestOAuthTokens(
     const raw: unknown = await response.json().catch(() => { throw new Error(`OAuth ${operation} returned invalid JSON`) })
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`OAuth ${operation} returned invalid JSON`)
     const json = raw as Record<string, unknown>
-    if (typeof json.access_token !== 'string' || !json.access_token) throw new Error(`OAuth ${operation} returned no access_token`)
+    if (typeof json.access_token !== 'string' || !json.access_token) throw new Error(`OAuth ${operation} returned no access_token${tokenEndpointErrorCode(json)}`)
     return {
       accessToken: json.access_token,
       refreshToken: typeof json.refresh_token === 'string' ? json.refresh_token : undefined,
@@ -145,6 +145,18 @@ async function requestOAuthTokens(
   } catch (cause) {
     throw new Error(redactOAuthSensitiveText(cause instanceof Error ? cause.message : `OAuth ${operation} failed`, redaction).slice(0, 500))
   }
+}
+
+/** A 2xx token response can still refuse the request: Slack answers
+ *  `oauth.v2.access` with 200 and `ok: false`, and Reddit answers every OAuth
+ *  error with 200. The message keeps the body's `error` code, never its
+ *  description, so a host can tell a dead refresh token from an outage or
+ *  from its own client's fault. */
+function tokenEndpointErrorCode(json: Record<string, unknown>): string {
+  const code = json.error
+  return typeof code === 'string' && /^[A-Za-z][\w.-]{0,63}$/.test(code)
+    ? `: ${JSON.stringify({ error: code })}`
+    : ''
 }
 
 export function captureOAuthTokenMetadata(
