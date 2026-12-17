@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.11
+
+- fix(oauth): keep the error code of a 2xx token refusal
+
 ## 1.0.10
 
 - fix(twitter): let a media download outlast the 30-second header limit
