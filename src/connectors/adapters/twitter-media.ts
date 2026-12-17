@@ -249,6 +249,10 @@ function sourceUrl(raw: string): URL {
   if (typeof raw !== 'string' || raw.length > 2048 || !URL.canParse(raw)) invalid('url must be an https URL')
   const url = new URL(raw)
   if (url.protocol !== 'https:' || url.username || url.password) invalid('url must be an https URL without credentials')
+  // The Hub fetches this from inside the platform: refuse names that only resolve on a private network.
+  if (!url.hostname.includes('.') || /\.(internal|local|localhost|svc|lan|home|corp|intranet)\.?$/i.test(url.hostname)) {
+    invalid('media url host is not a public network target')
+  }
   try {
     assertPublicHttpTarget(url, 'media url')
   } catch (error) {

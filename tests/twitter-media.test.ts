@@ -116,6 +116,26 @@ describe('X media upload', () => {
     expect(x.calls.at(-1)?.json).toEqual({ text: 'ad', media: { media_ids: [MEDIA_ID] } })
   })
 
+  it('tweets.create with media by URL uploads only when the approved post runs, and posts nothing on a hash mismatch', async () => {
+    const png = bytesOf(50_000)
+    const x = fakeX({ 'https://cdn.example.com/ad.png': { bytes: png, type: 'image/png' } })
+    vi.stubGlobal('fetch', x.fetch)
+    const adapter = twitter({ clientId: 'id', clientSecret: 'secret' })
+    const post = (sha256: string) => adapter.executeMutation!({
+      source: source(),
+      capabilityName: 'tweets.create',
+      args: { text: 'ad', media: [{ url: 'https://cdn.example.com/ad.png', sha256 }] },
+      idempotencyKey: 'post-media',
+    })
+
+    await expect(post('b'.repeat(64))).rejects.toThrow(/not the pinned/)
+    expect(x.calls.some((c) => c.url === 'https://api.twitter.com/2/tweets')).toBe(false)
+
+    const posted = await post(sha(png))
+    expect(posted).toMatchObject({ status: 'committed', data: { data: { id: '1990000000000000001' }, media: [{ mediaId: MEDIA_ID, sha256: sha(png) }] } })
+    expect(x.calls.at(-1)?.json).toEqual({ text: 'ad', media: { media_ids: [MEDIA_ID] } })
+  })
+
   it('streams a video in segments, then waits for X to finish processing', async () => {
     const mp4 = bytesOf(2 * X_MEDIA_SEGMENT_BYTES + 12_345)
     const x = fakeX({ 'https://cdn.example.com/ad.mp4': { bytes: mp4, type: 'video/mp4' } },
@@ -156,6 +176,8 @@ describe('X media upload', () => {
     await expect(upload('https://cdn.example.com/big.png')).rejects.toThrow(/X takes tweet_image up to 5242880 bytes/)
     await expect(upload('https://cdn.example.com/page.html')).rejects.toThrow(/served text\/html/)
     await expect(upload('http://cdn.example.com/ad.png')).rejects.toThrow(/https URL/)
+    await expect(upload('https://platform-db/dump.png')).rejects.toThrow(/not a public network target/)
+    await expect(upload('https://metadata.google.internal/x.png')).rejects.toThrow(/not a public network target/)
     expect(x.calls.some((c) => c.url.startsWith('https://api.x.com'))).toBe(false)
   })
 
