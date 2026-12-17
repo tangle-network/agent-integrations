@@ -19,13 +19,21 @@
  * token endpoint.
  */
 
-import { type ConnectorAdapter, type ConnectorCredentials } from '../types.js'
+import { type Capability, type ConnectorAdapter, type ConnectorCredentials } from '../types.js'
 import {
   createOAuthBasicAuthorizationHeader,
   oauthClientCredentialRedactionValues,
   redactOAuthSensitiveText,
 } from '../oauth.js'
-import { declarativeRestConnector, type RestConnectorSpec } from './declarative-rest.js'
+import { IntegrationRuntimeError } from '../../errors.js'
+import {
+  declarativeRestConnector,
+  executeRestRequest,
+  mutationResultFromTransport,
+  type RestConnectorSpec,
+  type RestRequestSpec,
+} from './declarative-rest.js'
+import { uploadXMedia, xMediaStatus, type XMediaCategory, type XMediaUploadResult } from './twitter-media.js'
 
 const AUTH_URL = 'https://twitter.com/i/oauth2/authorize'
 const TOKEN_URL = 'https://api.twitter.com/2/oauth2/token'
@@ -78,10 +86,36 @@ const TWITTER_SPEC: RestConnectorSpec = {
     {
       name: 'tweets.create',
       class: 'mutation',
-      description: 'Post a new tweet.',
+      description:
+        'Post a new tweet, optionally with up to 4 images or 1 video or GIF. Pass media as [{url, sha256}] to have the files ' +
+        'uploaded only after the post is approved (the approval shows each file and its hash), or media_ids from media.upload.',
       parameters: {
         type: 'object',
-        properties: { text: { type: 'string' } },
+        properties: {
+          text: { type: 'string' },
+          media: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 4,
+            items: {
+              type: 'object',
+              properties: {
+                url: { type: 'string', description: 'Public https URL of the file; the server must send Content-Length.' },
+                sha256: { type: 'string', pattern: '^[0-9a-fA-F]{64}$', description: 'SHA-256 (hex) of the file; a mismatch posts nothing.' },
+              },
+              required: ['url', 'sha256'],
+              additionalProperties: false,
+            },
+            description: 'Files uploaded when the post executes, so the approval holds references, never bytes.',
+          },
+          media_ids: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 4,
+            items: { type: 'string', pattern: '^[0-9]{1,19}$' },
+            description: 'Media ids returned by media.upload.',
+          },
+        },
         required: ['text'],
       },
       request: { method: 'POST', path: '/tweets', body: { text: '{text}' } },
@@ -316,7 +350,123 @@ const TWITTER_SPEC: RestConnectorSpec = {
   ],
 }
 
-export const twitterConnector = declarativeRestConnector(TWITTER_SPEC)
+/** Media uploads are a multipart conversation the declarative runtime cannot send; see twitter-media.ts. */
+const MEDIA_CAPABILITIES: Capability[] = [
+  {
+    name: 'media.upload',
+    class: 'mutation',
+    // Each call creates a new X media object; there is nothing to compare-and-swap.
+    cas: 'none',
+    consistencyModel: 'advisory',
+    // Uploaded media stays private to the account until a post attaches it;
+    // tweets.create is the step that publishes, and it carries the approval.
+    externalEffect: false,
+    description:
+      'Upload an image (JPEG, PNG, WebP up to 5 MB), GIF (up to 15 MB) or video (MP4 or MOV up to 512 MB) to X from a public https URL. ' +
+      'Returns { mediaId, state }; pass mediaId to tweets.create media_ids. A video whose state is "pending" or "in_progress" ' +
+      'must be polled with media.status until "succeeded". Pass sha256 to pin the exact bytes.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Public https URL of the file. The server must send Content-Length.' },
+        sha256: { type: 'string', pattern: '^[0-9a-fA-F]{64}$', description: 'Optional SHA-256 (hex) the downloaded bytes must match.' },
+        media_category: {
+          type: 'string',
+          enum: ['tweet_image', 'tweet_gif', 'tweet_video'],
+          description: 'Optional; inferred from the file type when omitted.',
+        },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+    inputPreview: { include: ['url', 'sha256', 'media_category'] },
+  },
+  {
+    name: 'media.status',
+    class: 'read',
+    consistencyModel: 'authoritative',
+    description: 'Read the processing state of an uploaded video: pending, in_progress, succeeded or failed. Post only after succeeded.',
+    parameters: {
+      type: 'object',
+      properties: { media_id: { type: 'string', pattern: '^[0-9]{1,19}$', description: 'mediaId from media.upload.' } },
+      required: ['media_id'],
+      additionalProperties: false,
+    },
+  },
+]
+
+/** Sent instead of the spec's text-only body when media_ids are present, so a text post never carries an empty media object. */
+const TWEET_WITH_MEDIA: RestRequestSpec = {
+  method: 'POST',
+  path: '/tweets',
+  body: { text: '{text}', media: { media_ids: '{media_ids}' } },
+}
+
+/** A post that uploads its own video waits this long for X to finish processing it before giving up. */
+const POST_PROCESSING_WAIT_MS = 240_000
+
+function invalidTweet(message: string): never {
+  throw new IntegrationRuntimeError({ code: 'input_invalid', message: `twitter tweets.create ${message}` })
+}
+
+function withMedia(base: ConnectorAdapter): ConnectorAdapter {
+  return {
+    ...base,
+    manifest: { ...base.manifest, capabilities: [...base.manifest.capabilities, ...MEDIA_CAPABILITIES] },
+    async executeRead(inv) {
+      if (inv.capabilityName !== 'media.status') return base.executeRead!(inv)
+      const status = await xMediaStatus(String(inv.args.media_id ?? ''), inv.source.credentials, { sourceId: inv.source.id })
+      return { data: status, fetchedAt: Date.now() }
+    },
+    async executeMutation(inv) {
+      if (inv.capabilityName === 'media.upload') {
+        const uploaded = await uploadXMedia({
+          url: inv.args.url as string,
+          sha256: inv.args.sha256 as string | undefined,
+          mediaCategory: inv.args.media_category as XMediaCategory | undefined,
+        }, inv.source.credentials, { sourceId: inv.source.id })
+        return { status: 'committed', data: uploaded, committedAt: Date.now(), idempotentReplay: false }
+      }
+      if (inv.capabilityName === 'tweets.create' && (inv.args.media !== undefined || inv.args.media_ids !== undefined)) {
+        if (typeof inv.args.text !== 'string') invalidTweet('missing required argument: text')
+        if (inv.args.media !== undefined && inv.args.media_ids !== undefined) invalidTweet('pass media or media_ids, not both')
+        let ids: unknown = inv.args.media_ids
+        const uploaded: XMediaUploadResult[] = []
+        if (inv.args.media !== undefined) {
+          const files = inv.args.media
+          if (!Array.isArray(files) || files.length < 1 || files.length > 4 ||
+              !files.every((file) => file && typeof file === 'object' && typeof file.url === 'string' && typeof file.sha256 === 'string')) {
+            invalidTweet('media must hold 1-4 {url, sha256} entries')
+          }
+          for (const file of files as Array<{ url: string; sha256: string }>) {
+            const media = await uploadXMedia({ url: file.url, sha256: file.sha256 }, inv.source.credentials,
+              { sourceId: inv.source.id, processingWaitMs: POST_PROCESSING_WAIT_MS })
+            if (media.state !== 'succeeded') {
+              throw new IntegrationRuntimeError({
+                code: 'provider_unavailable',
+                message: `X is still processing ${file.url} (media ${media.mediaId}); nothing was posted. Run the approved post again shortly.`,
+              })
+            }
+            uploaded.push(media)
+          }
+          ids = uploaded.map((media) => media.mediaId)
+        }
+        if (!Array.isArray(ids) || ids.length < 1 || ids.length > 4 ||
+            !ids.every((id) => typeof id === 'string' && /^[0-9]{1,19}$/.test(id))) {
+          invalidTweet('media_ids must hold 1-4 numeric media ids from media.upload')
+        }
+        const response = await executeRestRequest(TWITTER_SPEC, TWEET_WITH_MEDIA, { ...inv, args: { text: inv.args.text, media_ids: ids } },
+          ['text', 'media_ids'])
+        const result = mutationResultFromTransport(TWITTER_SPEC.displayName, response)
+        if (result.status !== 'committed' || uploaded.length === 0) return result
+        return { ...result, data: { ...(result.data as Record<string, unknown>), media: uploaded } }
+      }
+      return base.executeMutation!(inv)
+    },
+  }
+}
+
+export const twitterConnector = withMedia(declarativeRestConnector(TWITTER_SPEC))
 
 /** OAuth client config the factory closes over. Caller resolves these
  *  at construction time (env, DB, secret manager — package doesn't care). */
@@ -328,7 +478,7 @@ export interface TwitterOptions {
 export function twitter(opts: TwitterOptions): ConnectorAdapter {
   const { clientId, clientSecret } = opts
   return {
-    ...declarativeRestConnector(TWITTER_SPEC),
+    ...twitterConnector,
 
     async exchangeOAuth(input) {
       if (!clientId || !clientSecret) {
