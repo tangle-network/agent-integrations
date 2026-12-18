@@ -32,6 +32,7 @@ export { gmail, type GmailDownloadAttachmentResult, type GmailOptions } from './
 export {
   classifyGoogleError,
   classifyGoogleReason,
+  googleAdsErrorClass,
   googleApiError,
   googleErrorClass,
   googleErrorCodes,

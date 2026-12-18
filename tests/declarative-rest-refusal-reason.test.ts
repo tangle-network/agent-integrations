@@ -3,12 +3,22 @@
 // message, so a Google Ads refusal's CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION
 // was cut off and the host could only read a generic PERMISSION_DENIED. These
 // fixtures are the shapes Google documents, indented as Google sends them;
-// only the provider's fetch is fake.
+// only the provider's fetch is fake. The connector is Google Ads' own spec
+// without its error model, as every declarative connector without one throws;
+// google-ads.test.ts covers the typed errors its error model raises.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { declarativeRestConnector } from '../src/connectors/adapters/declarative-rest.js'
 import { googleAdsConnector } from '../src/connectors/adapters/google-ads.js'
 import { googleErrorCodes, type RestProviderRefusal } from '../src/connectors/index.js'
 import type { ConnectorInvocation, ResolvedDataSource } from '../src/connectors/types.js'
+
+/** Google Ads' spec as it stood before it read Google's error model. */
+const modellessConnector = declarativeRestConnector({
+  ...googleAdsConnector.rest!,
+  errorModel: undefined,
+  credentialsExpiredStatuses: [401],
+})
 
 const TEST_ACCESS_MESSAGE =
   'The Google Cloud project has Test access only and cannot be used to access production accounts.'
@@ -129,7 +139,7 @@ function googleAnswers(status: number, body: unknown) {
 }
 
 async function refusal(credentials = source.credentials): Promise<RestProviderRefusal> {
-  const outcome = await googleAdsConnector.executeRead!(invocation(credentials)).then(
+  const outcome = await modellessConnector.executeRead!(invocation(credentials)).then(
     () => undefined,
     (error: unknown) => error,
   )

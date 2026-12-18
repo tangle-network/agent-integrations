@@ -14,8 +14,25 @@ A Gmail or Analytics connection does not establish the Ads grant.
 Google sunset developer tokens on September 9, 2026.
 API v25 uses the OAuth Cloud project's access level; it ignores developer-token headers.
 A `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` error needs project approval, not repeated OAuth refresh.
-A refused call's error carries that code as `reason`, and every Google Ads error code or `ErrorInfo.reason` the body names (at most five) as `reasons`.
-Its message quotes only the first 300 characters of the body, which end before Google's codes.
+
+## Refusals
+
+The connector reads Google's error body before it chooses an error, under the declarative `errorModel: 'google'`.
+Each error carries the most specific code as `reason`, and every Google Ads error code or `ErrorInfo.reason` the body names (at most five) as `reasons`.
+A typed error's message names `reason`.
+A refusal no class below covers (a 400, a 404, a 5xx) is a plain `Error` whose message quotes the status and the first 300 characters of the body.
+
+Google Ads answers HTTP 401 for more than a dead token, so its `AuthenticationError` code decides:
+
+| Codes | Error | Who fixes it |
+|---|---|---|
+| `OAUTH_TOKEN_EXPIRED`, `OAUTH_TOKEN_INVALID`, `OAUTH_TOKEN_REVOKED`, `OAUTH_TOKEN_DISABLED`, `GOOGLE_ACCOUNT_COOKIE_INVALID`, `GOOGLE_ACCOUNT_DELETED`, `GOOGLE_ACCOUNT_AUTHENTICATION_FAILED`, or a 401 naming no code | `CredentialsExpired` | A refresh, then a reconnect |
+| `CUSTOMER_NOT_FOUND`, `CLIENT_CUSTOMER_ID_INVALID`, `CLIENT_CUSTOMER_ID_IS_REQUIRED`, `USER_ID_INVALID` | `ProviderRequestError` | The caller: the customer id names no customer this login reaches |
+| `NOT_ADS_USER`, `GOOGLE_ACCOUNT_USER_AND_ADS_USER_MISMATCH`, `TWO_STEP_VERIFICATION_NOT_ENROLLED`, `ADVANCED_PROTECTION_NOT_ENROLLED` | `ProviderConfigError` | The owner: the Google login's access to Google Ads |
+| `ORGANIZATION_NOT_APPROVED`, `ORGANIZATION_NOT_RECOGNIZED`, `DEVELOPER_TOKEN_INVALID`, `OAUTH_TOKEN_HEADER_INVALID` | `ProviderConfigError` | The platform's operator |
+
+A 403 (`AuthorizationError`, such as `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` or `USER_PERMISSION_DENIED`) is a `ProviderConfigError`.
+Sources: [AuthenticationError](https://developers.google.com/google-ads/api/reference/rpc/v25/AuthenticationErrorEnum.AuthenticationError), [AuthorizationError](https://developers.google.com/google-ads/api/reference/rpc/v25/AuthorizationErrorEnum.AuthorizationError), [common errors](https://developers.google.com/google-ads/api/docs/common-errors), [error envelope](https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors).
 
 ## Run a bounded campaign
 

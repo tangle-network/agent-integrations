@@ -41,6 +41,7 @@ import {
   CredentialsExpired,
   ProviderConfigError,
   ProviderRateLimited,
+  ProviderRequestError,
 } from '../types.js'
 
 /** Shape of a Google JSON API error envelope. */
@@ -115,7 +116,67 @@ const QUOTA_REASONS = new Set([
   'resource_quota_exceeded',
 ])
 
-export type GoogleErrorClass = 'auth' | 'config' | 'quota'
+/** Why a Google call failed: `auth` a dead credential (a reconnect fixes it),
+ *  `config` a permission, project or account setup (a reconnect does not),
+ *  `quota` a limit, `request` the request itself named something the
+ *  account cannot reach (the caller fixes it). */
+export type GoogleErrorClass = 'auth' | 'config' | 'quota' | 'request'
+
+/**
+ * Google Ads' AuthenticationError codes, by who fixes them. Google Ads answers
+ * many of them with HTTP 401 (status UNAUTHENTICATED) while the token is
+ * alive: CUSTOMER_NOT_FOUND names a customer id in the request, NOT_ADS_USER
+ * a login without access to Google Ads. Only the first group is a dead token.
+ * https://developers.google.com/google-ads/api/reference/rpc/v25/AuthenticationErrorEnum.AuthenticationError
+ * https://developers.google.com/google-ads/api/docs/common-errors
+ *
+ * - `auth`: the token expired, is invalid, revoked or disabled, or its Google
+ *   account is gone or failed authentication. Refreshing, then reconnecting,
+ *   fixes it.
+ * - `request`: the call named no customer, an invalid customer id or user id,
+ *   or a customer this login cannot find. The caller fixes the request.
+ * - `config`: the login is no Google Ads user, is not the Ads user of the
+ *   account, or lacks the 2-Step Verification or Advanced Protection the
+ *   account requires; or the platform's Cloud organization is not approved or
+ *   recognised, or the request's OAuth header is malformed. The owner or the
+ *   platform's operator fixes it; the token works.
+ *
+ * AUTHENTICATION_ERROR, the generic code, is left to the status: a 401 stays
+ * `auth`. AuthorizationError codes arrive with 403, which is `config` already.
+ */
+const GOOGLE_ADS_CODE_CLASSES: ReadonlyMap<string, GoogleErrorClass> = new Map([
+  ...[
+    'OAUTH_TOKEN_EXPIRED',
+    'OAUTH_TOKEN_INVALID',
+    'OAUTH_TOKEN_REVOKED',
+    'OAUTH_TOKEN_DISABLED',
+    'GOOGLE_ACCOUNT_COOKIE_INVALID',
+    'GOOGLE_ACCOUNT_DELETED',
+    'GOOGLE_ACCOUNT_AUTHENTICATION_FAILED',
+  ].map((code) => [code, 'auth'] as const),
+  ...[
+    'CUSTOMER_NOT_FOUND',
+    'CLIENT_CUSTOMER_ID_INVALID',
+    'CLIENT_CUSTOMER_ID_IS_REQUIRED',
+    'USER_ID_INVALID',
+  ].map((code) => [code, 'request'] as const),
+  ...[
+    'NOT_ADS_USER',
+    'GOOGLE_ACCOUNT_USER_AND_ADS_USER_MISMATCH',
+    'TWO_STEP_VERIFICATION_NOT_ENROLLED',
+    'ADVANCED_PROTECTION_NOT_ENROLLED',
+    'ORGANIZATION_NOT_APPROVED',
+    'ORGANIZATION_NOT_RECOGNIZED',
+    'DEVELOPER_TOKEN_INVALID',
+    'OAUTH_TOKEN_HEADER_INVALID',
+  ].map((code) => [code, 'config'] as const),
+])
+
+/** The class of a Google Ads AuthenticationError code, matched exactly as
+ *  Google names it ({@link GOOGLE_ADS_CODE_CLASSES}), or undefined. */
+export function googleAdsErrorClass(code: string | undefined): GoogleErrorClass | undefined {
+  return code === undefined ? undefined : GOOGLE_ADS_CODE_CLASSES.get(code)
+}
 
 /** Extract the most specific reason token from a Google error body:
  *  `error.errors[0].reason`, else the top-level `error.status`. */
@@ -227,18 +288,24 @@ function isReason(value: unknown): value is string {
  * reason {@link classifyGoogleReason} recognises decides, ahead of the bare
  * status, because Google overloads 403 for quota and permission alike:
  *
+ *   0. Google Ads AuthenticationError code → its class, at any status
  *   1. quota reason  | 429      → 'quota'
  *   2. auth reason   | bare 401 → 'auth' (reconnect fixes it)
  *   3. config reason | bare 403 → 'config' (reconnect can't fix it)
  *
  * So a 403 is never 'auth' unless Google names a dead credential, and a 400
- * naming one (`API_KEY_INVALID`) is.
+ * naming one (`API_KEY_INVALID`) is. A Google Ads code outranks the 401 and
+ * the UNAUTHENTICATED status it arrives with ({@link googleAdsErrorClass}):
+ * Google Ads answers 401 for a customer id it cannot find, with the token
+ * alive, and only its code says so.
  */
 export function googleErrorClass(status: number, body: unknown): GoogleErrorClass | undefined {
   return failureClass(status, googleReasons(body))
 }
 
 function failureClass(status: number, reasons: readonly string[]): GoogleErrorClass | undefined {
+  const ads = reasons.map(googleAdsErrorClass).find((cls) => cls !== undefined)
+  if (ads) return ads
   const named = reasons.map(classifyGoogleReason).find((cls) => cls !== undefined)
   if (named === 'quota' || status === 429) return 'quota'
   if (named === 'auth' || status === 401) return 'auth'
@@ -253,11 +320,14 @@ function failureClass(status: number, reasons: readonly string[]): GoogleErrorCl
  *   'quota'      → ProviderRateLimited
  *   'auth'       → CredentialsExpired (reconnect fixes it)
  *   'config'     → ProviderConfigError (reconnect can't fix it)
+ *   'request'    → ProviderRequestError (the caller fixes the request)
  *   unclassified → generic Error (status + body snippet)
  *
  * `reason` is the most specific code the body gives, an ErrorInfo reason
  * such as `SERVICE_DISABLED` ahead of the `PERMISSION_DENIED` status it
  * arrives with, so a host can tell an API to enable from a scope to grant.
+ * `reasons` lists every code the body names ({@link googleErrorCodes}), so a
+ * host finds the one it acts on wherever Google lists it.
  */
 export function classifyGoogleError(
   status: number,
@@ -268,9 +338,16 @@ export function classifyGoogleError(
   const reasons = googleReasons(body)
   const cls = failureClass(status, reasons)
   const reason = reasons[0]
-  const init = { status, reason, body }
+  const init = { status, reason, reasons: googleErrorCodes(body), body }
   const suffix = reason ? `: ${reason}` : ''
 
+  if (cls === 'request') {
+    return new ProviderRequestError(
+      `${context} refused the request (${status})${suffix}`,
+      dataSourceId,
+      init,
+    )
+  }
   if (cls === 'quota') {
     return new ProviderRateLimited(
       `${context} rate limit (${status})${suffix}`,
@@ -324,6 +401,9 @@ export function googleTestFailureReason(
   const reasons = googleReasons(body)
   const cls = failureClass(status, reasons)
   const detail = reasons[0] ? `, ${reasons[0]}` : ''
+  if (cls === 'request') {
+    return `${provider} refused the request (${status}${detail}) — check what it names`
+  }
   if (cls === 'quota') {
     return `${provider} rate limit (${status}${detail}) — retry later`
   }

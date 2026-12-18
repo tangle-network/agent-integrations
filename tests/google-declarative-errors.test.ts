@@ -441,13 +441,13 @@ function probe(spec: RestConnectorSpec) {
 }
 
 describe('every Google declarative connector', () => {
-  it('is found: the sixteen on Google\'s error model and Google Ads, which reads its own codes', () => {
+  it('is found: all seventeen, Google Ads among them, on Google\'s error model', () => {
     expect(googleSpecs.map((spec) => spec.kind).sort()).toEqual([
       'firebase', 'gemini', 'google-ads', 'google-analytics', 'google-bigquery', 'google-cloud-storage',
       'google-contacts', 'google-gemini', 'google-meet', 'google-my-business', 'google-search',
       'google-search-console', 'google-slides', 'google-tasks', 'google-vertexai', 'googlechat', 'youtube',
     ])
-    expect(googleSpecs.filter((spec) => spec.errorModel !== 'google').map((spec) => spec.kind)).toEqual(['google-ads'])
+    expect(googleSpecs.filter((spec) => spec.errorModel !== 'google').map((spec) => spec.kind)).toEqual([])
   })
 
   it.each(googleSpecs.map((spec) => [spec.kind, spec] as const))(
@@ -459,7 +459,7 @@ describe('every Google declarative connector', () => {
 
       expect(error).not.toBeInstanceOf(CredentialsExpired)
       expect(error).toHaveProperty('reason', 'SERVICE_DISABLED')
-      if (spec.errorModel === 'google') expect(error).toBeInstanceOf(ProviderConfigError)
+      expect(error).toBeInstanceOf(ProviderConfigError)
     },
   )
 

@@ -508,8 +508,18 @@ export interface ProviderHttpErrorInit {
   /** Provider-specific machine reason (e.g. Google's `accessNotConfigured`,
    *  `dailyLimitExceeded`, `invalid_grant`) — the actionable signal. */
   reason?: string
+  /** Every machine code the body names, most specific first, at most five
+   *  and only code-shaped ones (see `googleErrorCodes`). `reason` is one
+   *  code; a host that ranks codes by what they ask someone to fix reads
+   *  them all. */
+  reasons?: readonly string[]
   /** Parsed upstream error body, kept for diagnostics/audit. */
   body?: unknown
+}
+
+/** A typed error's `reasons`: a frozen copy, or undefined when there are none. */
+function frozenReasons(reasons: readonly string[] | undefined): readonly string[] | undefined {
+  return reasons?.length ? Object.freeze([...reasons]) : undefined
 }
 
 /** Thrown when the connector finds the user's grant has been revoked or the
@@ -521,6 +531,7 @@ export class CredentialsExpired extends Error {
   override readonly name = 'CredentialsExpired'
   readonly status?: number
   readonly reason?: string
+  readonly reasons?: readonly string[]
   readonly body?: unknown
   constructor(
     message: string,
@@ -531,6 +542,7 @@ export class CredentialsExpired extends Error {
     this.status = init?.status
     this.reason = init?.reason
     this.body = init?.body
+    this.reasons = frozenReasons(init?.reasons)
   }
 }
 
@@ -545,6 +557,7 @@ export class ProviderConfigError extends Error {
   override readonly name = 'ProviderConfigError'
   readonly status: number
   readonly reason?: string
+  readonly reasons?: readonly string[]
   readonly body?: unknown
   constructor(
     message: string,
@@ -555,6 +568,7 @@ export class ProviderConfigError extends Error {
     this.status = init.status
     this.reason = init.reason
     this.body = init.body
+    this.reasons = frozenReasons(init.reasons)
   }
 }
 
@@ -574,6 +588,7 @@ export class ProviderRateLimited extends Error {
   override readonly name = 'ProviderRateLimited'
   readonly status: number
   readonly reason?: string
+  readonly reasons?: readonly string[]
   readonly body?: unknown
   readonly retryAfterMs?: number
   constructor(
@@ -585,6 +600,7 @@ export class ProviderRateLimited extends Error {
     this.status = init.status
     this.reason = init.reason
     this.body = init.body
+    this.reasons = frozenReasons(init.reasons)
     this.retryAfterMs = init.retryAfterMs
   }
 }
@@ -598,6 +614,7 @@ export class ProviderRequestError extends Error {
   override readonly name = 'ProviderRequestError'
   readonly status: number
   readonly reason?: string
+  readonly reasons?: readonly string[]
   readonly body?: unknown
   constructor(
     message: string,
@@ -608,6 +625,7 @@ export class ProviderRequestError extends Error {
     this.status = init.status
     this.reason = init.reason
     this.body = init.body
+    this.reasons = frozenReasons(init.reasons)
   }
 }
 

@@ -84,12 +84,14 @@ export interface RestConnectorSpec {
   /** The provider's documented error model, read from the body of every
    *  non-2xx answer before any error is chosen. `'google'` is Google's
    *  (AIP-193, https://google.aip.dev/193): `classifyGoogleError` reads the
-   *  ErrorInfo reason, the legacy `errors[].reason` and `error.status`, so only
-   *  a 401 or a reason naming a dead credential is `CredentialsExpired`. A 403
-   *  such as SERVICE_DISABLED, ACCESS_TOKEN_SCOPE_INSUFFICIENT or a quota is a
-   *  `ProviderConfigError` or `ProviderRateLimited` carrying its reason, since
-   *  reconnecting cannot enable an API or refill a quota. Any other refusal is
-   *  thrown as without a model. */
+   *  ErrorInfo reason, the Google Ads error codes, the legacy `errors[].reason`
+   *  and `error.status`, so only a 401 or a reason naming a dead credential is
+   *  `CredentialsExpired`. A 403 such as SERVICE_DISABLED,
+   *  ACCESS_TOKEN_SCOPE_INSUFFICIENT or a quota is a `ProviderConfigError` or
+   *  `ProviderRateLimited` carrying its reason, since reconnecting cannot
+   *  enable an API or refill a quota. A Google Ads code decides even on a 401:
+   *  CUSTOMER_NOT_FOUND is a `ProviderRequestError`, NOT_ADS_USER a
+   *  `ProviderConfigError`. Any other refusal is thrown as without a model. */
   errorModel?: 'google'
   credentialPlacement?: RestCredentialPlacement
   defaultHeaders?: Record<string, string>

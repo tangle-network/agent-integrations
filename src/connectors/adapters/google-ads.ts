@@ -63,8 +63,12 @@ export const googleAdsConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'cache',
   baseUrl: 'https://googleads.googleapis.com',
-  // A 403 can mean Cloud-project approval or account permissions, not expired OAuth.
-  credentialsExpiredStatuses: [401],
+  // Every refusal's body is read before a credential is blamed. A 403 is the
+  // Cloud project's access level or the account's permissions; a 401 is a
+  // dead token only when its GoogleAdsFailure code says so, since Google Ads
+  // also answers 401 for a customer id it cannot find (CUSTOMER_NOT_FOUND)
+  // or a login that is not an Ads user (NOT_ADS_USER). See google-errors.ts.
+  errorModel: 'google',
   test: { method: 'GET', path: '/v25/customers:listAccessibleCustomers' },
   capabilities: [
     {

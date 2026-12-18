@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createConnectorAdapterProvider } from '../src/adapter-provider.js'
 import { googleAdsConnector } from '../src/connectors/adapters/google-ads.js'
-import { type ConnectorInvocation, CredentialsExpired, type ResolvedDataSource } from '../src/connectors/types.js'
+import {
+  type ConnectorInvocation,
+  CredentialsExpired,
+  ProviderConfigError,
+  ProviderRequestError,
+  type ResolvedDataSource,
+} from '../src/connectors/types.js'
 
 const source: ResolvedDataSource = {
   id: 'ads-connection', projectId: 'project', publishedAgentId: null,
@@ -23,6 +29,33 @@ function transport(data: unknown, status = 200) {
   }))
 }
 afterEach(() => vi.restoreAllMocks())
+
+/**
+ * Google Ads' error envelope: the status, then a GoogleAdsFailure listing one
+ * error per code, each with its own message and the request id.
+ * https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors
+ * Codes: https://developers.google.com/google-ads/api/reference/rpc/v25/AuthenticationErrorEnum.AuthenticationError
+ * and https://developers.google.com/google-ads/api/reference/rpc/v25/AuthorizationErrorEnum.AuthorizationError
+ */
+function adsFailure(code: number, status: string, errorCodes: Record<string, string>[], message = 'Request is missing required authentication credential.') {
+  return {
+    error: {
+      code, message, status,
+      details: [{
+        '@type': 'type.googleapis.com/google.ads.googleads.v25.errors.GoogleAdsFailure',
+        errors: errorCodes.map((errorCode) => ({ errorCode, message: `Google's text for ${Object.values(errorCode)[0]}.` })),
+        requestId: 'gAdsReq0123456789',
+      }],
+    },
+  }
+}
+
+/** The error a read throws. */
+async function refusal(capabilityName: string, args: Record<string, unknown>): Promise<Error> {
+  const outcome = await googleAdsConnector.executeRead!(invocation(capabilityName, args)).then(() => undefined, (error: unknown) => error)
+  if (!(outcome instanceof Error)) throw new Error('the read was not refused')
+  return outcome
+}
 
 describe('Google Ads provider contract', () => {
   it('discovers accounts with protected OAuth, then reads paginated metrics through a manager', async () => {
@@ -112,11 +145,104 @@ describe('Google Ads provider contract', () => {
   })
 
   it('preserves Cloud-project access denial and distinguishes expired OAuth without leaking credentials', async () => {
-    const fetch = transport({ error: { message: 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION private-oauth-token' } }, 403)
-    await expect(googleAdsConnector.executeRead!(invocation('customers.listAccessible', {})))
-      .rejects.toThrow('CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION [REDACTED]')
+    const fetch = transport(adsFailure(403, 'PERMISSION_DENIED', [
+      { authorizationError: 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION' },
+    ], 'The caller does not have permission private-oauth-token'), 403)
+    const denied = await refusal('customers.listAccessible', {})
+    expect(denied).toBeInstanceOf(ProviderConfigError)
+    expect(denied).toMatchObject({ status: 403, reason: 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION' })
+    expect(denied.message).toBe('google-ads customers.listAccessible permission/config error (403): CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION')
+    expect(JSON.stringify((denied as ProviderConfigError).body)).toContain('[REDACTED]')
+    expect(JSON.stringify((denied as ProviderConfigError).body)).not.toContain('private-oauth-token')
     fetch.mockResolvedValue(new Response('{}', { status: 401 }))
     await expect(googleAdsConnector.executeRead!(invocation('customers.listAccessible', {}))).rejects.toBeInstanceOf(CredentialsExpired)
+  })
+
+  describe('a 401 is a dead token only when Google Ads says so', () => {
+    const search = { customerId: '3930537808', query: 'SELECT customer.id FROM customer' }
+
+    it('reads CUSTOMER_NOT_FOUND as the request naming a customer the login cannot reach, not as an expired credential', async () => {
+      transport(adsFailure(401, 'UNAUTHENTICATED', [{ authenticationError: 'CUSTOMER_NOT_FOUND' }]), 401)
+
+      const error = await refusal('reports.search', search)
+
+      expect(error).toBeInstanceOf(ProviderRequestError)
+      expect(error).not.toBeInstanceOf(CredentialsExpired)
+      expect(error).toMatchObject({ status: 401, reason: 'CUSTOMER_NOT_FOUND', reasons: ['CUSTOMER_NOT_FOUND'] })
+      expect(error.message).toBe('google-ads reports.search refused the request (401): CUSTOMER_NOT_FOUND')
+    })
+
+    it.each([
+      'NOT_ADS_USER',
+      'GOOGLE_ACCOUNT_USER_AND_ADS_USER_MISMATCH',
+      'TWO_STEP_VERIFICATION_NOT_ENROLLED',
+      'ORGANIZATION_NOT_APPROVED',
+    ])('reads %s as the login or project to fix, with the token alive', async (code) => {
+      transport(adsFailure(401, 'UNAUTHENTICATED', [{ authenticationError: code }]), 401)
+
+      const error = await refusal('reports.search', search)
+
+      expect(error).toBeInstanceOf(ProviderConfigError)
+      expect(error).toMatchObject({ status: 401, reason: code, reasons: [code] })
+    })
+
+    it.each(['OAUTH_TOKEN_EXPIRED', 'OAUTH_TOKEN_REVOKED', 'GOOGLE_ACCOUNT_DELETED'])(
+      'reads %s as a dead credential',
+      async (code) => {
+        transport(adsFailure(401, 'UNAUTHENTICATED', [{ authenticationError: code }]), 401)
+
+        const error = await refusal('reports.search', search)
+
+        expect(error).toBeInstanceOf(CredentialsExpired)
+        expect(error).toMatchObject({ status: 401, reason: code, reasons: [code] })
+      },
+    )
+
+    it('reads a 401 whose ErrorInfo names an expired access token, or that names nothing, as a dead credential', async () => {
+      const fetch = transport({
+        error: {
+          code: 401,
+          message: 'Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.',
+          status: 'UNAUTHENTICATED',
+          details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'ACCESS_TOKEN_EXPIRED', domain: 'googleapis.com' }],
+        },
+      }, 401)
+      expect(await refusal('reports.search', search)).toMatchObject({ name: 'CredentialsExpired', reason: 'ACCESS_TOKEN_EXPIRED' })
+
+      fetch.mockImplementation(async () => new Response(
+        JSON.stringify({ error: { code: 401, message: 'Request had invalid authentication credentials.', status: 'UNAUTHENTICATED' } }),
+        { status: 401, headers: { 'content-type': 'application/json' } },
+      ))
+      expect(await refusal('reports.search', search)).toMatchObject({ name: 'CredentialsExpired', reason: 'UNAUTHENTICATED' })
+    })
+
+    it('takes the Google Ads code wherever the failure lists it', async () => {
+      transport(adsFailure(401, 'UNAUTHENTICATED', [
+        { requestError: 'UNKNOWN_REQUEST_ERROR' },
+        { authenticationError: 'CUSTOMER_NOT_FOUND' },
+      ]), 401)
+
+      const error = await refusal('reports.search', search)
+
+      expect(error).toBeInstanceOf(ProviderRequestError)
+      expect(error).toMatchObject({ reason: 'UNKNOWN_REQUEST_ERROR', reasons: ['UNKNOWN_REQUEST_ERROR', 'CUSTOMER_NOT_FOUND'] })
+    })
+
+    it('lists every code of a 403, so a host finds CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION listed second', async () => {
+      transport(adsFailure(403, 'PERMISSION_DENIED', [
+        { authorizationError: 'USER_PERMISSION_DENIED' },
+        { authorizationError: 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION' },
+      ]), 403)
+
+      const error = await refusal('reports.search', search)
+
+      expect(error).toBeInstanceOf(ProviderConfigError)
+      expect(error).toMatchObject({
+        status: 403,
+        reason: 'USER_PERMISSION_DENIED',
+        reasons: ['USER_PERMISSION_DENIED', 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION'],
+      })
+    })
   })
 
   it('advertises launching as a scoped write without claiming upstream idempotency', async () => {
