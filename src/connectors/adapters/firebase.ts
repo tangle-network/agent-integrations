@@ -36,6 +36,7 @@ export const firebaseConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://firestore.googleapis.com',
+  errorModel: 'google',
   test: {
     method: 'GET',
     path: '/v1/projects/{connection.projectId}/databases/(default)/documents',

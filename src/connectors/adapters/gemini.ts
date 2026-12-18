@@ -47,6 +47,7 @@ export const geminiConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'cache',
   baseUrl: 'https://generativelanguage.googleapis.com',
+  errorModel: 'google',
   credentialPlacement: { kind: 'query', parameter: 'key' },
   test: { method: 'GET', path: '/v1beta/models' },
   capabilities: [

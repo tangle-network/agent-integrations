@@ -21,7 +21,7 @@ import {
   parseAwsCredentialBundle,
   signSigV4,
 } from './aws-sigv4.js'
-import { googleErrorCodes } from './google-errors.js'
+import { classifyGoogleError, googleErrorClass, googleErrorCodes } from './google-errors.js'
 
 export type RestCredentialPlacement =
   | { kind: 'bearer' }
@@ -78,8 +78,19 @@ export interface RestConnectorSpec {
   requirePublicHttpsBaseUrl?: boolean
   /** HTTP statuses that mean the stored credential is unusable. Defaults to
    *  401 and 403. Some providers use 403 for content-policy failures, so they
-   *  can narrow this list to 401 and preserve the provider error body. */
+   *  can narrow this list to 401 and preserve the provider error body.
+   *  Not consulted under {@link RestConnectorSpec.errorModel}. */
   credentialsExpiredStatuses?: readonly number[]
+  /** The provider's documented error model, read from the body of every
+   *  non-2xx answer before any error is chosen. `'google'` is Google's
+   *  (AIP-193, https://google.aip.dev/193): `classifyGoogleError` reads the
+   *  ErrorInfo reason, the legacy `errors[].reason` and `error.status`, so only
+   *  a 401 or a reason naming a dead credential is `CredentialsExpired`. A 403
+   *  such as SERVICE_DISABLED, ACCESS_TOKEN_SCOPE_INSUFFICIENT or a quota is a
+   *  `ProviderConfigError` or `ProviderRateLimited` carrying its reason, since
+   *  reconnecting cannot enable an API or refill a quota. Any other refusal is
+   *  thrown as without a model. */
+  errorModel?: 'google'
   credentialPlacement?: RestCredentialPlacement
   defaultHeaders?: Record<string, string>
   /** Header the provider deduplicates retried mutations on (Notion:
@@ -583,7 +594,7 @@ export async function executeRestRequest(
     signal: AbortSignal.timeout(20_000),
   })
   const boundedBytes = request.maxResponseBytes === undefined ? undefined : await readBoundedResponse(res, request.maxResponseBytes)
-  const credentialsExpiredStatuses = spec.credentialsExpiredStatuses ?? [401, 403]
+  const credentialsExpiredStatuses: readonly number[] = spec.errorModel ? [] : spec.credentialsExpiredStatuses ?? [401, 403]
   if (credentialsExpiredStatuses.includes(res.status)) {
     throw new CredentialsExpired(`${spec.displayName} rejected credentials (${res.status})`, inv.source.id)
   }
@@ -633,9 +644,14 @@ export async function executeRestRequest(
       inv.source.credentials,
       [getHeaderCI(headers, 'authorization'), ...Object.values(spec.credentialHeaders ?? {})],
     )
+    const body = parseBodyText(text)
+    if (spec.errorModel === 'google' && googleErrorClass(res.status, body)) {
+      const operation = inv.capabilityName === '__test__' ? 'test' : inv.capabilityName
+      throw classifyGoogleError(res.status, body, `${spec.kind} ${operation}`, inv.source.id)
+    }
     throw providerRefusal(
       `${spec.kind} ${request.method} ${url.pathname} HTTP ${res.status}: ${text.slice(0, 300)}`,
-      googleErrorCodes(parseBodyText(text)),
+      googleErrorCodes(body),
     )
   }
   if (request.responseBody === 'base64') {

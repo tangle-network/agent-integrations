@@ -4,6 +4,7 @@ import {
   classifyGoogleReason,
   CredentialsExpired,
   googleApiError,
+  googleErrorClass,
   googleErrorReason,
   googleTestFailureReason,
   ProviderConfigError,
@@ -82,6 +83,51 @@ describe('classifyGoogleError', () => {
     expect(classifyGoogleError(401, envelope(401, 'PERMISSION_DENIED', 'insufficientPermissions'), 'x', 's')).toBeInstanceOf(CredentialsExpired)
   })
 
+  it('carries the ErrorInfo reason ahead of the legacy reason and the status', () => {
+    const body = {
+      error: {
+        code: 403,
+        message: 'Google Tasks API has not been used in project 123456789012 before or it is disabled.',
+        errors: [{ message: 'Access Not Configured.', domain: 'usageLimits', reason: 'accessNotConfigured' }],
+        status: 'PERMISSION_DENIED',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'SERVICE_DISABLED', domain: 'googleapis.com' }],
+      },
+    }
+    const err = classifyGoogleError(403, body, 'google-tasks tasklists.list', 's') as ProviderConfigError
+    expect(err).toBeInstanceOf(ProviderConfigError)
+    expect(err.reason).toBe('SERVICE_DISABLED')
+    expect(err.message).toBe('google-tasks tasklists.list permission/config error (403): SERVICE_DISABLED')
+  })
+
+  it('a quota ErrorInfo outranks the PERMISSION_DENIED status of its 403', () => {
+    const body = {
+      error: {
+        code: 403,
+        status: 'PERMISSION_DENIED',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'RATE_LIMIT_EXCEEDED', domain: 'googleapis.com' }],
+      },
+    }
+    expect(classifyGoogleError(403, body, 'x', 's')).toBeInstanceOf(ProviderRateLimited)
+  })
+
+  it('a 400 naming an invalid API key → CredentialsExpired', () => {
+    const body = {
+      error: {
+        code: 400,
+        status: 'INVALID_ARGUMENT',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }],
+      },
+    }
+    expect(classifyGoogleError(400, body, 'x', 's')).toMatchObject({ name: 'CredentialsExpired', status: 400, reason: 'API_KEY_INVALID' })
+  })
+
+  it('a 400 naming no credential, permission or quota reason stays a generic Error', () => {
+    const err = classifyGoogleError(400, { error: { code: 400, status: 'INVALID_ARGUMENT' } }, 'x', 's')
+    expect(err).not.toBeInstanceOf(CredentialsExpired)
+    expect(err).not.toBeInstanceOf(ProviderConfigError)
+    expect(err).not.toBeInstanceOf(ProviderRateLimited)
+  })
+
   it('non-auth status (500) → generic Error, not a typed provider error', () => {
     const err = classifyGoogleError(500, 'boom', 'gmail send', 's')
     expect(err).toBeInstanceOf(Error)
@@ -116,8 +162,36 @@ describe('classifyGoogleReason', () => {
     ['authError', 'auth'],
     ['invalid_grant', 'auth'],
     ['unknownReason', undefined],
+    // google.api.ErrorReason values of ErrorInfo (error_reason.proto)
+    ['ACCESS_TOKEN_EXPIRED', 'auth'],
+    ['API_KEY_INVALID', 'auth'],
+    ['ACCOUNT_STATE_INVALID', 'auth'],
+    ['CREDENTIALS_MISSING', 'auth'],
+    ['SERVICE_DISABLED', 'config'],
+    ['BILLING_DISABLED', 'config'],
+    ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'config'],
+    ['API_KEY_SERVICE_BLOCKED', 'config'],
+    ['IAM_PERMISSION_DENIED', 'config'],
+    ['RATE_LIMIT_EXCEEDED', 'quota'],
+    ['RESOURCE_QUOTA_EXCEEDED', 'quota'],
+    ['CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION', undefined],
   ])('maps %s → %s', (reason, expected) => {
     expect(classifyGoogleReason(reason)).toBe(expected)
+  })
+})
+
+describe('googleErrorClass', () => {
+  it.each([
+    [401, undefined, 'auth'],
+    [403, undefined, 'config'],
+    [429, undefined, 'quota'],
+    [400, undefined, undefined],
+    [500, 'boom', undefined],
+    [403, envelope(403, 'PERMISSION_DENIED', 'dailyLimitExceeded'), 'quota'],
+    [403, envelope(403, 'PERMISSION_DENIED', 'authError'), 'auth'],
+    [401, envelope(401, 'PERMISSION_DENIED', 'insufficientPermissions'), 'auth'],
+  ] as const)('HTTP %i with %j → %s', (status, body, expected) => {
+    expect(googleErrorClass(status, body)).toBe(expected)
   })
 })
 

@@ -230,6 +230,30 @@ describe('googleErrorCodes', () => {
     })).toEqual(['REQUIRED', 'TOO_SHORT', 'TOO_LONG', 'INVALID_CUSTOMER_ID', 'RESOURCE_EXHAUSTED'])
   })
 
+  it('keeps only codes AIP-193 allows: a leading letter, no trailing underscore, at most 63 characters', () => {
+    const reasons = [
+      '123456789012', '1234', '9_SERVICE_DISABLED', '_SERVICE_DISABLED', 'SERVICE_DISABLED_', 'A',
+      `A${'B'.repeat(63)}`, `A${'B'.repeat(62)}`, 'AB', 'SERVICE_DISABLED', 'QUOTA_V2',
+    ]
+
+    expect(googleErrorCodes({
+      error: {
+        details: reasons.map((reason) => ({ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'googleapis.com' })),
+      },
+    })).toEqual([`A${'B'.repeat(62)}`, 'AB', 'SERVICE_DISABLED', 'QUOTA_V2'])
+  })
+
+  it('takes no all-digit id for a code, as a project number or customer id is', () => {
+    expect(googleErrorCodes({
+      error: {
+        details: [
+          { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: '123456789012', domain: 'googleapis.com' },
+          { '@type': 'type.googleapis.com/google.ads.googleads.v25.errors.GoogleAdsFailure', errors: [{ errorCode: { customerId: '1234567890' } }] },
+        ],
+      },
+    })).toEqual([])
+  })
+
   it('reads only the ErrorInfo and GoogleAdsFailure detail types', () => {
     expect(googleErrorCodes({
       error: {

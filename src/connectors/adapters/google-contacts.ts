@@ -48,6 +48,7 @@ export const googleContactsConnector = declarativeRestConnector({
   category: 'crm',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://people.googleapis.com',
+  errorModel: 'google',
   // OpenID userinfo endpoint is the cheapest no-side-effect probe accepted
   // by a vanilla `userinfo.email` grant; People API has no equivalent
   // "ping" endpoint, and `people/me` would 403 without contacts scope on

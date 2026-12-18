@@ -49,6 +49,7 @@ export const googleAnalyticsConnector = declarativeRestConnector({
   category: 'database',
   defaultConsistencyModel: 'cache',
   baseUrl: 'https://analyticsdata.googleapis.com',
+  errorModel: 'google',
   // accountSummaries.list lives on the Admin API host and is the cheapest
   // probe that confirms the token can reach GA4 at all. Absolute URL routes
   // around the single-baseUrl constraint of the declarative-rest runtime.

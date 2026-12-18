@@ -20,6 +20,21 @@
  * reason survives to the platform classifier, and their messages embed the
  * status (+ "rate limit" for quota) so a platform that only inspects the
  * message string still classifies correctly.
+ *
+ * Google's error model, in the order a body is read here:
+ *   - `error.details[]` `google.rpc.ErrorInfo.reason`, the machine-readable
+ *     identifier of the error (AIP-193, https://google.aip.dev/193). For the
+ *     `googleapis.com` domain its values are the `google.api.ErrorReason` enum
+ *     (https://github.com/googleapis/googleapis/blob/master/google/api/error_reason.proto),
+ *     such as `SERVICE_DISABLED`, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`,
+ *     `API_KEY_INVALID` or `RATE_LIMIT_EXCEEDED`;
+ *   - the legacy `error.errors[].reason` older APIs still send beside it, such
+ *     as Gmail's `authError` and `rateLimitExceeded`
+ *     (https://developers.google.com/workspace/gmail/api/guides/handle-errors)
+ *     or YouTube's `quotaExceeded`
+ *     (https://developers.google.com/youtube/data/reference/rest/v3/errors);
+ *   - `error.status`, the canonical code the HTTP status maps to
+ *     (UNAUTHENTICATED 401, PERMISSION_DENIED 403, RESOURCE_EXHAUSTED 429).
  */
 
 import {
@@ -38,9 +53,15 @@ interface GoogleErrorEnvelope {
   }
 }
 
-// Reason vocabularies (compared lowercased). Google surfaces the actionable
-// reason in `error.errors[0].reason` and the canonical class in `error.status`;
-// we route on whichever is present.
+// Reason vocabularies (compared lowercased): legacy `errors[].reason` values,
+// canonical `error.status` codes, and the `google.api.ErrorReason` values of
+// ErrorInfo (error_reason.proto, linked above).
+//
+// Only a credential that can never work again is `auth`: reconnecting is the
+// one fix, so it is the one class that sends a connection to reconnect. From
+// ErrorReason: ACCESS_TOKEN_EXPIRED, API_KEY_INVALID ("bad format, cannot be
+// found, or has been expired"), ACCOUNT_STATE_INVALID (the token's account is
+// disabled or deleted) and CREDENTIALS_MISSING.
 const AUTH_REASONS = new Set([
   'autherror',
   'authenticationerror',
@@ -50,7 +71,13 @@ const AUTH_REASONS = new Set([
   'unauthorized',
   'unauthenticated',
   'logindenied',
+  'access_token_expired',
+  'api_key_invalid',
+  'account_state_invalid',
+  'credentials_missing',
 ])
+// A refusal a reconnect cannot fix: the Cloud project, its billing, a key's
+// restrictions, an administrator's policy, or a scope the grant lacks.
 const CONFIG_REASONS = new Set([
   'accessnotconfigured',
   'insufficientpermissions',
@@ -59,7 +86,23 @@ const CONFIG_REASONS = new Set([
   'permissiondenied',
   'permission_denied',
   'ssorequired',
+  'service_disabled',
+  'billing_disabled',
+  'access_token_scope_insufficient',
+  'api_key_service_blocked',
+  'api_key_http_referrer_blocked',
+  'api_key_ip_address_blocked',
+  'api_key_android_app_blocked',
+  'api_key_ios_app_blocked',
+  'user_project_denied',
+  'consumer_suspended',
+  'consumer_invalid',
+  'user_blocked_by_admin',
+  'iam_permission_denied',
 ])
+// Compute Engine answers a rate quota with HTTP 403 RATE_LIMIT_EXCEEDED
+// (https://docs.cloud.google.com/docs/quotas/troubleshoot), so a quota reason
+// outranks the 403 it arrives with.
 const QUOTA_REASONS = new Set([
   'ratelimitexceeded',
   'userratelimitexceeded',
@@ -68,6 +111,8 @@ const QUOTA_REASONS = new Set([
   'quotaexceeded',
   'resourceexhausted',
   'resource_exhausted',
+  'rate_limit_exceeded',
+  'resource_quota_exceeded',
 ])
 
 export type GoogleErrorClass = 'auth' | 'config' | 'quota'
@@ -89,11 +134,12 @@ export function googleErrorReason(body: unknown): string | undefined {
 }
 
 /** The shape every code read by {@link googleErrorCodes} must have. AIP-193
- *  holds `ErrorInfo.reason` to `[A-Z][A-Z0-9_]+[A-Z0-9]` and 63 characters
- *  (https://google.aip.dev/193), and Google Ads error codes are enum names
- *  such as `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`. A message, a
- *  resource name, an email address or an id never has this shape. */
-const GOOGLE_ERROR_CODE = /^[A-Z0-9_]{1,64}$/
+ *  holds `ErrorInfo.reason` to `[A-Z][A-Z0-9_]+[A-Z0-9]` and at most 63
+ *  characters (https://google.aip.dev/193), and Google Ads error codes are
+ *  enum names such as `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`. The leading
+ *  letter keeps out an all-digit project number or customer id; a message, a
+ *  resource name or an email address fails on its lowercase or punctuation. */
+const GOOGLE_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,61}[A-Z0-9]$/
 /** The most codes {@link googleErrorCodes} returns for one refusal. */
 const GOOGLE_ERROR_CODE_LIMIT = 5
 const ERROR_INFO_TYPE = 'type.googleapis.com/google.rpc.ErrorInfo'
@@ -157,15 +203,61 @@ function stringifyBody(body: unknown): string {
   return text.slice(0, 200)
 }
 
+/** Every reason a Google error body gives, most specific first: its ErrorInfo
+ *  and Google Ads codes ({@link googleErrorCodes}), then the first legacy
+ *  `errors[].reason`, then `error.status`. */
+function googleReasons(body: unknown): string[] {
+  const error: Record<string, unknown> = isRecord(body) && isRecord(body.error) ? body.error : {}
+  const entries: unknown[] = Array.isArray(error.errors) ? error.errors : []
+  const candidates = [
+    ...googleErrorCodes(body),
+    entries.map((entry) => (isRecord(entry) ? entry.reason : undefined)).find(isReason),
+    error.status,
+  ]
+  return [...new Set(candidates.filter(isReason))]
+}
+
+function isReason(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+/**
+ * Why a Google API call failed, or undefined when neither its body nor its
+ * status names a credential, permission or quota failure. The most specific
+ * reason {@link classifyGoogleReason} recognises decides, ahead of the bare
+ * status, because Google overloads 403 for quota and permission alike:
+ *
+ *   1. quota reason  | 429      → 'quota'
+ *   2. auth reason   | bare 401 → 'auth' (reconnect fixes it)
+ *   3. config reason | bare 403 → 'config' (reconnect can't fix it)
+ *
+ * So a 403 is never 'auth' unless Google names a dead credential, and a 400
+ * naming one (`API_KEY_INVALID`) is.
+ */
+export function googleErrorClass(status: number, body: unknown): GoogleErrorClass | undefined {
+  return failureClass(status, googleReasons(body))
+}
+
+function failureClass(status: number, reasons: readonly string[]): GoogleErrorClass | undefined {
+  const named = reasons.map(classifyGoogleReason).find((cls) => cls !== undefined)
+  if (named === 'quota' || status === 429) return 'quota'
+  if (named === 'auth' || status === 401) return 'auth'
+  if (named === 'config' || status === 403) return 'config'
+  return undefined
+}
+
 /**
  * Turn a Google API failure (status + parsed body) into the typed error that
- * reflects WHY it failed. Precedence — a matched reason always beats the bare
- * status, because Gmail/Calendar overload 403 for quota and permission alike:
+ * reflects WHY it failed, as {@link googleErrorClass} decides:
  *
- *   1. quota reason | 429        → ProviderRateLimited
- *   2. auth reason  | bare 401   → CredentialsExpired (reconnect fixes it)
- *   3. config reason| bare 403   → ProviderConfigError (reconnect can't fix it)
- *   4. anything else             → generic Error (status + body snippet)
+ *   'quota'      → ProviderRateLimited
+ *   'auth'       → CredentialsExpired (reconnect fixes it)
+ *   'config'     → ProviderConfigError (reconnect can't fix it)
+ *   unclassified → generic Error (status + body snippet)
+ *
+ * `reason` is the most specific code the body gives, an ErrorInfo reason
+ * such as `SERVICE_DISABLED` ahead of the `PERMISSION_DENIED` status it
+ * arrives with, so a host can tell an API to enable from a scope to grant.
  */
 export function classifyGoogleError(
   status: number,
@@ -173,26 +265,27 @@ export function classifyGoogleError(
   context: string,
   dataSourceId: string,
 ): Error {
-  const reason = googleErrorReason(body)
-  const cls = classifyGoogleReason(reason)
+  const reasons = googleReasons(body)
+  const cls = failureClass(status, reasons)
+  const reason = reasons[0]
   const init = { status, reason, body }
   const suffix = reason ? `: ${reason}` : ''
 
-  if (cls === 'quota' || status === 429) {
+  if (cls === 'quota') {
     return new ProviderRateLimited(
       `${context} rate limit (${status})${suffix}`,
       dataSourceId,
       init,
     )
   }
-  if (cls === 'auth' || status === 401) {
+  if (cls === 'auth') {
     return new CredentialsExpired(
       `${context} rejected token (${status})${suffix}`,
       dataSourceId,
       init,
     )
   }
-  if (cls === 'config' || status === 403) {
+  if (cls === 'config') {
     return new ProviderConfigError(
       `${context} permission/config error (${status})${suffix}`,
       dataSourceId,
@@ -228,16 +321,16 @@ export function googleTestFailureReason(
   body: unknown,
   provider: string,
 ): string {
-  const reason = googleErrorReason(body)
-  const cls = classifyGoogleReason(reason)
-  const detail = reason ? `, ${reason}` : ''
-  if (cls === 'quota' || status === 429) {
+  const reasons = googleReasons(body)
+  const cls = failureClass(status, reasons)
+  const detail = reasons[0] ? `, ${reasons[0]}` : ''
+  if (cls === 'quota') {
     return `${provider} rate limit (${status}${detail}) — retry later`
   }
-  if (cls === 'auth' || status === 401) {
+  if (cls === 'auth') {
     return `${provider} rejected token (${status}${detail}) — reconnect required`
   }
-  if (cls === 'config' || status === 403) {
+  if (cls === 'config') {
     return `${provider} permission/config error (${status}${detail}) — check the API is enabled and scopes are granted`
   }
   return `${provider} returned ${status}`

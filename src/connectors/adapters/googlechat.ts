@@ -22,6 +22,7 @@ export const googlechatConnector = declarativeRestConnector({
   category: 'comms',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://chat.googleapis.com/v1',
+  errorModel: 'google',
   test: { method: 'GET', path: '/spaces', query: { pageSize: 1 } },
   capabilities: [
     {

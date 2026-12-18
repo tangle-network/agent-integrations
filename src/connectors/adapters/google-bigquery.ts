@@ -48,6 +48,7 @@ export const googleBigqueryConnector = declarativeRestConnector({
   category: 'database',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://bigquery.googleapis.com/bigquery/v2',
+  errorModel: 'google',
   // Cheap surface that 200s for any token with the BigQuery scope: list
   // datasets in the connection's project.
   test: {
