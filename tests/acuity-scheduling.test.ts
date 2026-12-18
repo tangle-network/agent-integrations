@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acuitySchedulingConnector } from '../src/connectors/adapters/acuity-scheduling.js'
-import type { ResolvedDataSource } from '../src/connectors/types.js'
+import { CredentialsExpired, type ResolvedDataSource } from '../src/connectors/types.js'
 
 function source(): ResolvedDataSource {
   return {
@@ -148,9 +148,9 @@ describe('Acuity Scheduling provider pack', () => {
 
   it('reports revoked OAuth credentials distinctly', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'unauthorized' }, 401)))
-    await expect(acuitySchedulingConnector.test(source())).resolves.toEqual({
-      ok: false,
-      reason: 'Acuity Scheduling rejected credentials (401)',
-    })
+    // A typed refusal reaches the host, which marks the connection for
+    // reconnect by its type.
+    await expect(acuitySchedulingConnector.test(source())).rejects.toThrow(CredentialsExpired)
+    await expect(acuitySchedulingConnector.test(source())).rejects.toThrow('Acuity Scheduling rejected credentials (401)')
   })
 })

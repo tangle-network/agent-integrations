@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createConnectorAdapterProvider } from '../src/adapter-provider.js'
 import { googleAdsConnector } from '../src/connectors/adapters/google-ads.js'
+import type { IntegrationConnection } from '../src/core-types.js'
 import {
   type ConnectorInvocation,
   CredentialsExpired,
@@ -243,6 +244,48 @@ describe('Google Ads provider contract', () => {
         reasons: ['USER_PERMISSION_DENIED', 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION'],
       })
     })
+  })
+
+  // The connection test reads listAccessibleCustomers, the call a login
+  // without Google Ads access is refused on. Its verdict is what a host
+  // stores, so a refusal that names the login, the platform's organization
+  // or the request must not ask the owner to reconnect a token that works.
+  describe('a connection test asks a reconnect only for a dead token', () => {
+    const connection: IntegrationConnection = {
+      id: source.id, owner: { type: 'user', id: 'owner-1' }, providerId: 'first-party',
+      connectorId: 'google-ads', status: 'active', grantedScopes: source.scopes,
+      createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(),
+    }
+    const testConnection = () => createConnectorAdapterProvider({
+      adapters: [googleAdsConnector], resolveDataSource: async () => source,
+    }).testConnection!(connection)
+
+    it.each([
+      'NOT_ADS_USER',
+      'GOOGLE_ACCOUNT_USER_AND_ADS_USER_MISMATCH',
+      'TWO_STEP_VERIFICATION_NOT_ENROLLED',
+      'ADVANCED_PROTECTION_NOT_ENROLLED',
+      'ORGANIZATION_NOT_APPROVED',
+      'ORGANIZATION_NOT_RECOGNIZED',
+      'CUSTOMER_NOT_FOUND',
+    ])('reports a 401 naming %s as a provider failure, not reconnect_required', async (code) => {
+      transport(adsFailure(401, 'UNAUTHENTICATED', [{ authenticationError: code }]), 401)
+
+      expect(await testConnection()).toBe('provider_failure')
+      await expect(googleAdsConnector.test(source)).rejects.toMatchObject({ status: 401, reason: code })
+    })
+
+    it.each(['OAUTH_TOKEN_EXPIRED', 'OAUTH_TOKEN_REVOKED', 'UNAUTHENTICATED'])(
+      'reports a 401 naming %s as reconnect_required',
+      async (code) => {
+        transport(code === 'UNAUTHENTICATED'
+          ? { error: { code: 401, message: 'Request had invalid authentication credentials.', status: 'UNAUTHENTICATED' } }
+          : adsFailure(401, 'UNAUTHENTICATED', [{ authenticationError: code }]), 401)
+
+        expect(await testConnection()).toBe('reconnect_required')
+        await expect(googleAdsConnector.test(source)).rejects.toThrow(CredentialsExpired)
+      },
+    )
   })
 
   it('advertises launching as a scoped write without claiming upstream idempotency', async () => {

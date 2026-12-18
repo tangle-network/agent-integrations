@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { recurlyConnector } from '../src/connectors/adapters/recurly.js'
-import type { ResolvedDataSource } from '../src/connectors/types.js'
+import { CredentialsExpired, type ResolvedDataSource } from '../src/connectors/types.js'
 
 function source(): ResolvedDataSource {
   return {
@@ -106,9 +106,9 @@ describe('Recurly adapter', () => {
   it('reports revoked credentials distinctly', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'unauthorized' }, 401)))
 
-    await expect(recurlyConnector.test(source())).resolves.toEqual({
-      ok: false,
-      reason: 'Recurly rejected credentials (401)',
-    })
+    // A typed refusal reaches the host, which marks the connection for
+    // reconnect by its type.
+    await expect(recurlyConnector.test(source())).rejects.toThrow(CredentialsExpired)
+    await expect(recurlyConnector.test(source())).rejects.toThrow('Recurly rejected credentials (401)')
   })
 })

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONNECTOR_ADAPTER_FACTORIES } from '../src/connectors/adapters/factories.js'
 import { mycaseConnector } from '../src/connectors/adapters/mycase.js'
-import type { ResolvedDataSource } from '../src/connectors/types.js'
+import { CredentialsExpired, type ResolvedDataSource } from '../src/connectors/types.js'
 import { getIntegrationSpec } from '../src/specs/registry.js'
 import { listTangleIntegrationContracts } from '../src/tangle-catalog.js'
 
@@ -104,9 +104,9 @@ describe('MyCase legal provider pack', () => {
 
   it('reports revoked OAuth credentials distinctly', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'unauthorized' }, 401)))
-    await expect(mycaseConnector.test(source())).resolves.toEqual({
-      ok: false,
-      reason: 'MyCase rejected credentials (401)',
-    })
+    // A typed refusal reaches the host, which marks the connection for
+    // reconnect by its type.
+    await expect(mycaseConnector.test(source())).rejects.toThrow(CredentialsExpired)
+    await expect(mycaseConnector.test(source())).rejects.toThrow('MyCase rejected credentials (401)')
   })
 })
