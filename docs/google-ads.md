@@ -14,6 +14,8 @@ A Gmail or Analytics connection does not establish the Ads grant.
 Google sunset developer tokens on September 9, 2026.
 API v25 uses the OAuth Cloud project's access level; it ignores developer-token headers.
 A `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` error needs project approval, not repeated OAuth refresh.
+A refused call's error carries that code as `reason`, and every Google Ads error code or `ErrorInfo.reason` the body names (at most five) as `reasons`.
+Its message quotes only the first 300 characters of the body, which end before Google's codes.
 
 ## Run a bounded campaign
 

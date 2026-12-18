@@ -88,6 +88,58 @@ export function googleErrorReason(body: unknown): string | undefined {
   return undefined
 }
 
+/** The shape every code read by {@link googleErrorCodes} must have. AIP-193
+ *  holds `ErrorInfo.reason` to `[A-Z][A-Z0-9_]+[A-Z0-9]` and 63 characters
+ *  (https://google.aip.dev/193), and Google Ads error codes are enum names
+ *  such as `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`. A message, a
+ *  resource name, an email address or an id never has this shape. */
+const GOOGLE_ERROR_CODE = /^[A-Z0-9_]{1,64}$/
+/** The most codes {@link googleErrorCodes} returns for one refusal. */
+const GOOGLE_ERROR_CODE_LIMIT = 5
+const ERROR_INFO_TYPE = 'type.googleapis.com/google.rpc.ErrorInfo'
+const GOOGLE_ADS_FAILURE_TYPE = /^type\.googleapis\.com\/google\.ads\.googleads\.v\d+\.errors\.GoogleAdsFailure$/
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * The machine codes a Google error body names, in the order it names them:
+ * the `reason` of each `google.rpc.ErrorInfo` in `error.details`
+ * (https://google.aip.dev/193), and each value of
+ * each error's `errorCode` in a Google Ads `GoogleAdsFailure` detail, such as
+ * `authorizationError: CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`
+ * (https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors).
+ *
+ * Google puts these after the message, so a refusal quoted as a short excerpt
+ * of its body loses them. Only code-shaped values are kept
+ * ({@link GOOGLE_ERROR_CODE}), each once, at most
+ * {@link GOOGLE_ERROR_CODE_LIMIT}: never a message, metadata, a request id or
+ * any other text of the body.
+ */
+export function googleErrorCodes(body: unknown): string[] {
+  const codes = new Set<string>()
+  const add = (value: unknown) => {
+    if (codes.size < GOOGLE_ERROR_CODE_LIMIT && typeof value === 'string' && GOOGLE_ERROR_CODE.test(value)) {
+      codes.add(value)
+    }
+  }
+  const error = isRecord(body) ? body.error : undefined
+  const details = isRecord(error) && Array.isArray(error.details) ? error.details : []
+  for (const detail of details) {
+    if (!isRecord(detail)) continue
+    const type = detail['@type']
+    if (type === ERROR_INFO_TYPE) {
+      add(detail.reason)
+    } else if (typeof type === 'string' && GOOGLE_ADS_FAILURE_TYPE.test(type) && Array.isArray(detail.errors)) {
+      for (const failure of detail.errors) {
+        if (isRecord(failure) && isRecord(failure.errorCode)) Object.values(failure.errorCode).forEach(add)
+      }
+    }
+  }
+  return [...codes]
+}
+
 /** Map a Google reason token to its failure class, or undefined if unknown. */
 export function classifyGoogleReason(
   reason: string | undefined,

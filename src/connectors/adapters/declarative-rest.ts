@@ -21,6 +21,7 @@ import {
   parseAwsCredentialBundle,
   signSigV4,
 } from './aws-sigv4.js'
+import { googleErrorCodes } from './google-errors.js'
 
 export type RestCredentialPlacement =
   | { kind: 'bearer' }
@@ -632,7 +633,10 @@ export async function executeRestRequest(
       inv.source.credentials,
       [getHeaderCI(headers, 'authorization'), ...Object.values(spec.credentialHeaders ?? {})],
     )
-    throw new Error(`${spec.kind} ${request.method} ${url.pathname} HTTP ${res.status}: ${text.slice(0, 300)}`)
+    throw providerRefusal(
+      `${spec.kind} ${request.method} ${url.pathname} HTTP ${res.status}: ${text.slice(0, 300)}`,
+      googleErrorCodes(parseBodyText(text)),
+    )
   }
   if (request.responseBody === 'base64') {
     const bytes = boundedBytes ?? Buffer.from(await res.arrayBuffer())
@@ -660,6 +664,28 @@ export async function executeRestRequest(
     data = { [request.resultFromHeader.field]: value }
   }
   return { data, etag: res.headers.get('etag') ?? undefined }
+}
+
+/**
+ * A refusal `executeRestRequest` throws for a non-2xx answer no typed error
+ * covers. Its message is unchanged: the status and the first 300 characters
+ * of the redacted body. When the body names machine codes (a Google
+ * `ErrorInfo.reason`, a Google Ads error code; see `googleErrorCodes`),
+ * `reasons` holds them, at most five, and `reason` the first, the field a
+ * host reads off a typed provider error (`ProviderHttpErrorInit.reason`).
+ * Google puts those codes after its message, so the excerpt alone lost
+ * `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` behind a long one. Neither field
+ * carries any other text of the body.
+ */
+export type RestProviderRefusal = Error & {
+  readonly reason?: string
+  readonly reasons?: readonly string[]
+}
+
+function providerRefusal(message: string, codes: readonly string[]): RestProviderRefusal {
+  const error = new Error(message)
+  if (codes.length === 0) return error
+  return Object.assign(error, { reason: codes[0]!, reasons: Object.freeze([...codes]) })
 }
 
 function serializeRequestBody(
