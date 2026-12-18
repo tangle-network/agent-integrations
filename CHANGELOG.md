@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.12
+
+- fix(rest): name Google refusal codes on a declarative REST error
+- chore(deps-dev): bump vite from 8.3.3 to 8.3.7
+
 ## 1.0.11
 
 - fix(oauth): keep the error code of a 2xx token refusal
