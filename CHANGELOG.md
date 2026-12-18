@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.14
+
+- fix(google-ads): read the 401 body before treating it as an expired credential
+
 ## 1.0.13
 
 - fix(rest): read Google refusals before treating a 403 as an expired credential
