@@ -3,13 +3,29 @@ import {
   classifyGoogleError,
   classifyGoogleReason,
   CredentialsExpired,
+  googleAdsErrorClass,
   googleApiError,
   googleErrorClass,
   googleErrorReason,
   googleTestFailureReason,
   ProviderConfigError,
   ProviderRateLimited,
+  ProviderRequestError,
 } from '../src/connectors/index'
+
+/** A Google Ads failure naming `codes` under `kind`, as Google Ads sends one
+ *  (https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors). */
+function adsFailure(code: number, status: string, kind: string, ...codes: string[]) {
+  return {
+    error: {
+      code, status, message: 'msg',
+      details: [{
+        '@type': 'type.googleapis.com/google.ads.googleads.v25.errors.GoogleAdsFailure',
+        errors: codes.map((value) => ({ errorCode: { [kind]: value }, message: 'msg' })),
+      }],
+    },
+  }
+}
 
 /** A Google JSON API error envelope. */
 function envelope(code: number, status: string, reason: string, message = 'msg') {
@@ -225,5 +241,63 @@ describe('googleTestFailureReason', () => {
     const reason = googleTestFailureReason(403, envelope(403, 'RESOURCE_EXHAUSTED', 'dailyLimitExceeded'), 'Gmail')
     expect(reason).not.toMatch(/reconnect/i)
     expect(reason).toMatch(/retry later/i)
+  })
+})
+
+describe('Google Ads AuthenticationError codes', () => {
+  it.each([
+    ['OAUTH_TOKEN_EXPIRED', 'auth'],
+    ['OAUTH_TOKEN_INVALID', 'auth'],
+    ['OAUTH_TOKEN_REVOKED', 'auth'],
+    ['OAUTH_TOKEN_DISABLED', 'auth'],
+    ['GOOGLE_ACCOUNT_COOKIE_INVALID', 'auth'],
+    ['GOOGLE_ACCOUNT_DELETED', 'auth'],
+    ['GOOGLE_ACCOUNT_AUTHENTICATION_FAILED', 'auth'],
+    ['CUSTOMER_NOT_FOUND', 'request'],
+    ['CLIENT_CUSTOMER_ID_INVALID', 'request'],
+    ['CLIENT_CUSTOMER_ID_IS_REQUIRED', 'request'],
+    ['USER_ID_INVALID', 'request'],
+    ['NOT_ADS_USER', 'config'],
+    ['GOOGLE_ACCOUNT_USER_AND_ADS_USER_MISMATCH', 'config'],
+    ['TWO_STEP_VERIFICATION_NOT_ENROLLED', 'config'],
+    ['ADVANCED_PROTECTION_NOT_ENROLLED', 'config'],
+    ['ORGANIZATION_NOT_APPROVED', 'config'],
+    ['ORGANIZATION_NOT_RECOGNIZED', 'config'],
+    ['DEVELOPER_TOKEN_INVALID', 'config'],
+    ['OAUTH_TOKEN_HEADER_INVALID', 'config'],
+    ['AUTHENTICATION_ERROR', undefined],
+    ['customer_not_found', undefined],
+    ['CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION', undefined],
+    [undefined, undefined],
+  ] as const)('maps %s → %s', (code, expected) => {
+    expect(googleAdsErrorClass(code)).toBe(expected)
+  })
+
+  it('a named Google Ads code outranks the 401 and the UNAUTHENTICATED status it arrives with', () => {
+    expect(googleErrorClass(401, adsFailure(401, 'UNAUTHENTICATED', 'authenticationError', 'CUSTOMER_NOT_FOUND'))).toBe('request')
+    expect(googleErrorClass(401, adsFailure(401, 'UNAUTHENTICATED', 'authenticationError', 'NOT_ADS_USER'))).toBe('config')
+    expect(googleErrorClass(401, adsFailure(401, 'UNAUTHENTICATED', 'authenticationError', 'OAUTH_TOKEN_REVOKED'))).toBe('auth')
+    expect(googleErrorClass(401, adsFailure(401, 'UNAUTHENTICATED', 'authenticationError', 'AUTHENTICATION_ERROR'))).toBe('auth')
+  })
+
+  it('a request code → ProviderRequestError carrying its status, the code and every code listed', () => {
+    const body = adsFailure(401, 'UNAUTHENTICATED', 'authenticationError', 'CUSTOMER_NOT_FOUND')
+    const err = classifyGoogleError(401, body, 'google-ads reports.search', 's') as ProviderRequestError
+    expect(err).toBeInstanceOf(ProviderRequestError)
+    expect(err).toMatchObject({ status: 401, reason: 'CUSTOMER_NOT_FOUND', reasons: ['CUSTOMER_NOT_FOUND'], body })
+    expect(err.message).toBe('google-ads reports.search refused the request (401): CUSTOMER_NOT_FOUND')
+    expect(Object.isFrozen(err.reasons)).toBe(true)
+  })
+
+  it('a typed error lists no reasons when the body names no code', () => {
+    expect(classifyGoogleError(401, undefined, 'x', 's')).toMatchObject({ name: 'CredentialsExpired', reasons: undefined })
+    expect(classifyGoogleError(403, envelope(403, 'PERMISSION_DENIED', 'accessNotConfigured'), 'x', 's'))
+      .toMatchObject({ name: 'ProviderConfigError', reason: 'accessNotConfigured', reasons: undefined })
+  })
+
+  it('a connection test that meets a request code does not ask for a reconnect', () => {
+    const reason = googleTestFailureReason(401, adsFailure(401, 'UNAUTHENTICATED', 'authenticationError', 'CUSTOMER_NOT_FOUND'), 'Google Ads')
+    expect(reason).toBe('Google Ads refused the request (401, CUSTOMER_NOT_FOUND) — check what it names')
+    expect(reason).not.toMatch(/reconnect/i)
   })
 })
