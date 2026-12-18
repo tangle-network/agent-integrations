@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.15
+
+- test: expect the typed refusal from three more connection tests
+- fix(rest): hand a connection test its typed refusal
+
 ## 1.0.14
 
 - fix(google-ads): read the 401 body before treating it as an expired credential
