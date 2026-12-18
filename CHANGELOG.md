@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13
+
+- fix(rest): read Google refusals before treating a 403 as an expired credential
+
 ## 1.0.12
 
 - fix(rest): name Google refusal codes on a declarative REST error
