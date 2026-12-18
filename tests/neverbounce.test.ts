@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   getIntegrationSpec,
   neverbounceConnector } from '../src/index.js'
-import type { ResolvedDataSource } from '../src/connectors/types.js'
+import { CredentialsExpired, type ResolvedDataSource } from '../src/connectors/types.js'
 import { listActivepiecesCatalogEntries } from '../src/activepieces-catalog.js'
 
 function source(): ResolvedDataSource {
@@ -78,9 +78,8 @@ describe('NeverBounce connector', () => {
       { status: 401 },
     )))
 
-    await expect(neverbounceConnector.test(source())).resolves.toMatchObject({
-      ok: false,
-      reason: expect.not.stringContaining('customer-api-key'),
-    })
+    const refused = await neverbounceConnector.test(source()).then(() => undefined, (error: unknown) => error)
+    expect(refused).toBeInstanceOf(CredentialsExpired)
+    expect((refused as CredentialsExpired).message).not.toContain('customer-api-key')
   })
 })

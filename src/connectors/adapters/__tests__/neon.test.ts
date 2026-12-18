@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { neonConnector } from '../neon.js'
-import type { ResolvedDataSource } from '../../types.js'
+import { CredentialsExpired, type ResolvedDataSource } from '../../types.js'
 
 const source: ResolvedDataSource = {
   id: 'src_neon',
@@ -180,8 +180,6 @@ describe('neon adapter', () => {
 
   it('classifies a 401 as an expired credential, not a provider fault', async () => {
     mockFetch({ message: 'The request could not be authorized' }, { status: 401 })
-    const outcome = await neonConnector.test!(source)
-    expect(outcome.ok).toBe(false)
-    if (!outcome.ok) expect(outcome.reason).toMatch(/credential/i)
+    await expect(neonConnector.test!(source)).rejects.toBeInstanceOf(CredentialsExpired)
   })
 })
