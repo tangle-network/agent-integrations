@@ -8,6 +8,7 @@ export const googleVertexaiConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://{location}-aiplatform.googleapis.com/v1/projects/{projectId}/locations/{location}',
+  errorModel: 'google',
   test: { method: 'GET', path: '/models' },
   capabilities: [
     {

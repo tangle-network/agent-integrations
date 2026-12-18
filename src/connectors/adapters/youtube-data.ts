@@ -36,6 +36,7 @@ export const youtubeDataConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'cache',
   baseUrl: 'https://www.googleapis.com/youtube/v3',
+  errorModel: 'google',
   // channels.list with mine=true is the cheapest probe (1 quota unit) that
   // confirms the token reaches the Data API with the youtube scope. It returns
   // empty for an account without a channel — still a 200, still a valid token.

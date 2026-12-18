@@ -41,6 +41,7 @@ export const googleSearchConsoleConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'cache',
   baseUrl: 'https://searchconsole.googleapis.com',
+  errorModel: 'google',
   // sites.list is the cheapest probe that confirms the token can reach Search
   // Console and is scoped correctly. It returns the verified property list,
   // which is what every other capability is keyed by.

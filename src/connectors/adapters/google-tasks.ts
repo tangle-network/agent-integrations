@@ -15,6 +15,7 @@ export const googleTasksConnector = declarativeRestConnector({
   category: 'doc',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://tasks.googleapis.com/tasks/v1',
+  errorModel: 'google',
   test: { method: 'GET', path: '/users/@me/lists' },
   capabilities: [
     {

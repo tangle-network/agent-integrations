@@ -40,6 +40,7 @@ export const googleMyBusinessConnector = declarativeRestConnector({
   category: 'crm',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://mybusinessaccountmanagement.googleapis.com',
+  errorModel: 'google',
   test: { method: 'GET', path: '/v1/accounts' },
   capabilities: [
     {

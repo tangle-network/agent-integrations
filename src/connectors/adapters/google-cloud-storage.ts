@@ -88,6 +88,7 @@ export const googleCloudStorageConnector = declarativeRestConnector({
   category: 'storage',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://storage.googleapis.com/storage/v1',
+  errorModel: 'google',
   test: { method: 'GET', path: '/b', query: { project: '{project}', maxResults: '1' } },
   capabilities: [
     {

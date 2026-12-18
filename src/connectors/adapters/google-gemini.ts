@@ -8,6 +8,7 @@ export const googleGeminiConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+  errorModel: 'google',
   test: { method: 'GET', path: '/models' },
   capabilities: [
     {

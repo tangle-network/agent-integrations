@@ -33,6 +33,7 @@ export {
   classifyGoogleError,
   classifyGoogleReason,
   googleApiError,
+  googleErrorClass,
   googleErrorCodes,
   googleErrorReason,
   googleTestFailureReason,

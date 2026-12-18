@@ -11,6 +11,7 @@ export const googleSearchConnector = declarativeRestConnector({
   category: 'other',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://discoveryengine.googleapis.com/v1',
+  errorModel: 'google',
   test: { method: 'GET', path: '/projects/{projectId}/locations/global/collections/default_collection/dataStores' },
   capabilities: [
     {

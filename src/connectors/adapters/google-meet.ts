@@ -53,6 +53,7 @@ export const googleMeetConnector = declarativeRestConnector({
   category: 'calendar',
   defaultConsistencyModel: 'authoritative',
   baseUrl: 'https://meet.googleapis.com',
+  errorModel: 'google',
   // /v2/spaces/{name} requires a real space id; the cheapest token-validity
   // probe Meet exposes is creating a throwaway space, which has a side effect
   // we don't want in a connection test. Skip the in-band test — the adapter
