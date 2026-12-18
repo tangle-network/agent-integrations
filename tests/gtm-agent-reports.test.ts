@@ -29,7 +29,7 @@ it('uses one fixed-origin read surface and never forwards campaign, cohort or UR
 it('checks the credential binding and surfaces a revoked credential as failure', async () => {
   const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ error: 'access_denied' }, { status: 403 }))
   vi.stubGlobal('fetch', fetch)
-  expect(await gtmAgentConnector.test!(source)).toMatchObject({ ok: false })
+  await expect(gtmAgentConnector.test!(source)).rejects.toBeInstanceOf(CredentialsExpired)
   expect(String(fetch.mock.calls[0]?.[0])).toBe('https://gtm.tangle.tools/api/acquisition/connection')
   await expect(gtmAgentConnector.executeRead!({ source, capabilityName: 'acquisition.get', args: { days: 1 }, idempotencyKey: 'revoked-proof' }))
     .rejects.toBeInstanceOf(CredentialsExpired)

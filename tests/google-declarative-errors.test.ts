@@ -397,18 +397,17 @@ describe('a Google declarative connector reads the refusal before blaming the cr
     expect(error).toMatchObject({ status: 403, reason: 'SERVICE_DISABLED' })
   })
 
-  it('says why a connection test failed instead of asking for a reconnect', async () => {
+  it('hands a connection test its typed refusal instead of text read for a status', async () => {
     googleAnswers(403, serviceDisabled('tasks.googleapis.com', 'Google Tasks API'))
-    expect(await googleTasksConnector.test!(tasks)).toEqual({
-      ok: false,
-      reason: 'google-tasks test permission/config error (403): SERVICE_DISABLED',
-    })
+    const disabled = await thrown(() => googleTasksConnector.test!(tasks))
+    expect(disabled).toBeInstanceOf(ProviderConfigError)
+    expect(disabled).toMatchObject({ status: 403, reason: 'SERVICE_DISABLED' })
+    expect(disabled.message).toBe('google-tasks test permission/config error (403): SERVICE_DISABLED')
 
     googleAnswers(401, accessTokenExpired)
-    expect(await googleTasksConnector.test!(tasks)).toEqual({
-      ok: false,
-      reason: 'google-tasks test rejected token (401): ACCESS_TOKEN_EXPIRED',
-    })
+    const expired = await thrown(() => googleTasksConnector.test!(tasks))
+    expect(expired).toBeInstanceOf(CredentialsExpired)
+    expect(expired).toMatchObject({ status: 401, reason: 'ACCESS_TOKEN_EXPIRED' })
   })
 })
 

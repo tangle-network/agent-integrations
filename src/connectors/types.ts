@@ -298,8 +298,11 @@ export interface ConnectorAdapter {
   refreshToken?(input: ConnectorCredentials): Promise<ConnectorCredentials>
   /** Health check — invoked when the user clicks "Test connection" in the
    *  UI. Should perform the cheapest possible read that proves the grant
-   *  is still valid. Returns `{ok: false, reason}` rather than throwing
-   *  for the common case (token expired, scope missing). */
+   *  is still valid. Returns `{ok: false, reason}` for a failure it can
+   *  only describe, and throws a typed provider error
+   *  (`CredentialsExpired`, `ProviderConfigError`, `ProviderRateLimited`,
+   *  `ProviderRequestError`) when the provider named why, so the host
+   *  classifies it by type, not by its message. */
   test(
     source: ResolvedDataSource,
     /** Optional persistence sink for credentials rotated by the health check. */

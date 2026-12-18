@@ -16,7 +16,7 @@ import type {
   IntegrationProvider,
   IntegrationProviderKind,
 } from './core-types.js'
-import { CredentialsExpired, ProviderRateLimited, ProviderConfigError } from './connectors/types.js'
+import { CredentialsExpired, ProviderRateLimited, ProviderConfigError, ProviderRequestError } from './connectors/types.js'
 import { IntegrationError } from './core-error.js'
 import { buildOAuthAuthorizationUrl, exchangeAuthorizationCode, redactOAuthSensitiveText, oauthClientCredentialRedactionValues, createOAuthBasicAuthorizationHeader } from './connectors/oauth-protocol.js'
 
@@ -734,6 +734,8 @@ function classifyConnectionFailure(raw: unknown): import('./core-types.js').Inte
   if (raw instanceof ProviderRateLimited) return 'rate_limited'
   if (raw instanceof CredentialsExpired) return 'reconnect_required'
   if (raw instanceof ProviderConfigError) return 'provider_failure'
+  // The provider refused the request, not the credential, even on a 401.
+  if (raw instanceof ProviderRequestError) return 'provider_failure'
   const message = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : ''
   if (/\b429\b|rate.?limit|too many requests|\bthrottl|(?:quota|daily limit).*(?:exceed|exhaust)/i.test(message)) return 'rate_limited'
   if (/rejected credentials|credentials?.*(?:expired|invalid|revoked)|(?:access|refresh|oauth|bearer)?\s*token.*(?:expired|invalid|revoked)|invalid[_\s-]?grant|\bunauthori[sz]ed\b|authentication failed|\bhttp\s*401\b|\(401\)/i.test(message)) return 'reconnect_required'

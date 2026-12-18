@@ -11,7 +11,9 @@ import {
   type IntegrationInputPreview,
   CredentialsExpired,
   InvalidCapabilityArgument,
+  ProviderConfigError,
   ProviderRateLimited,
+  ProviderRequestError,
 } from '../types.js'
 import {
   type AwsCredentialBundle,
@@ -244,11 +246,25 @@ export function declarativeRestConnector(spec: RestConnectorSpec): ConnectorAdap
         validateTestResponse(spec, spec.test, response.data)
         return { ok: true }
       } catch (error) {
+        // A typed refusal says why the provider refused: a dead credential,
+        // a permission or project setting, a quota, or the request itself.
+        // Its text would be read for a status, and Google Ads answers 401 for
+        // a login without Ads access while the token works.
+        if (isTypedProviderError(error)) throw error
         return { ok: false, reason: error instanceof Error ? error.message : 'unknown error' }
       }
     },
   }
   return adapter
+}
+
+/** The provider errors a connection test rethrows for the host to classify
+ *  by type rather than by its message. */
+function isTypedProviderError(error: unknown): boolean {
+  return error instanceof CredentialsExpired
+    || error instanceof ProviderConfigError
+    || error instanceof ProviderRateLimited
+    || error instanceof ProviderRequestError
 }
 
 function validateTestResponse(spec: RestConnectorSpec, test: RestTestSpec, data: unknown): void {
