@@ -33,6 +33,7 @@ export {
   classifyGoogleError,
   classifyGoogleReason,
   googleApiError,
+  googleErrorCodes,
   googleErrorReason,
   googleTestFailureReason,
   type GoogleErrorClass,
@@ -47,6 +48,7 @@ export {
   type RestOperationSpec,
   type RestRequestSpec,
   type RestCredentialPlacement,
+  type RestProviderRefusal,
 } from './declarative-rest.js'
 export {
   clientCredentialsRestConnector,
