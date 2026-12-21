@@ -368,6 +368,7 @@ See [Provider Decision Matrix](./docs/provider-decision-matrix.md).
 See [Google Ads](./docs/google-ads.md) for total-budget campaigns, account setup, and reporting.
 See [paid advertising](./docs/paid-advertising.md) for the shared Hub execution path, supported platforms, credentials, campaign types, and provider budget limits.
 See [voice tools](./docs/voice-tools.md) for voice memos, voices, self-clones, transcription and phone calls through ph0ny and ElevenLabs.
+See [Scenario](./docs/scenario.md) to compare creative models and inspect their inputs through project-scoped MCP reads.
 See [Integration Execution Audit](./docs/integration-execution-audit.md) for
 the exact current split between catalog, setup, first-party execution, and
 package-runtime execution.
