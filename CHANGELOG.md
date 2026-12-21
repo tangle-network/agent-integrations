@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.16
+
+- Expose Scenario project models and input schemas through read-only Hub MCP grants
+
 ## 1.0.15
 
 - test: expect the typed refusal from three more connection tests
