@@ -28,7 +28,9 @@ export async function downloadMetaMedia(input: {
 }): Promise<{ bytes: Uint8Array; contentType: string; size: number; sha256: string }> {
   const { mediaId, phoneNumberId, maxBytes, expectedSha256 } = input
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('maxBytes must be a positive whole number')
-  if (!/^[A-Za-z0-9_-]{1,256}$/.test(mediaId) || !/^[0-9]{1,64}$/.test(phoneNumberId)) throw new MetaMediaError('not_found', 'Not a Meta media ID and phone number ID')
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(mediaId) || !/^[0-9]{1,64}$/.test(phoneNumberId)) {
+    throw new MetaMediaError('not_found', 'Not a Meta media ID and phone number ID')
+  }
 
   const get = async (url: string, timeoutMs: number): Promise<Response> => {
     const timeout = AbortSignal.timeout(timeoutMs)

@@ -37,7 +37,9 @@ import {
   type ConnectorCredentials,
 } from '../types.js'
 import { metaRefusal } from './meta-errors.js'
-import { META_GRAPH_URL as API, META_GRAPH_VERSION, readWhatsappCloud, whatsappCallbackDataSchema, whatsappCloudReads, whatsappRecipientSchema, whatsappSendArgs } from './whatsapp-cloud.js'
+import {
+  META_GRAPH_URL as API, META_GRAPH_VERSION, readWhatsappCloud, whatsappCallbackDataSchema, whatsappCloudReads, whatsappRecipientSchema, whatsappSendArgs,
+} from './whatsapp-cloud.js'
 import { exchangeAuthorizationCode } from '../oauth.js'
 
 const SCOPES = ['whatsapp_business_messaging', 'whatsapp_business_management', 'business_management']
@@ -74,7 +76,13 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
         { name: 'messages.reply', class: 'mutation', cas: 'none', externalEffect: true,
           description: 'Reply to one authenticated incoming WhatsApp message from this OAuth connection number.',
           requiredScopes: ['whatsapp_business_messaging'],
-          parameters: { type: 'object', properties: { to: whatsappRecipientSchema, text: { type: 'string', maxLength: 4096 }, replyToMessageId: { type: 'string' }, phoneNumberId: { type: 'string', pattern: '^[0-9]{1,64}$' }, callbackData: whatsappCallbackDataSchema }, required: ['to', 'text', 'replyToMessageId', 'phoneNumberId'] },
+          parameters: { type: 'object', properties: {
+            to: whatsappRecipientSchema,
+            text: { type: 'string', maxLength: 4096 },
+            replyToMessageId: { type: 'string' },
+            phoneNumberId: { type: 'string', pattern: '^[0-9]{1,64}$' },
+            callbackData: whatsappCallbackDataSchema,
+          }, required: ['to', 'text', 'replyToMessageId', 'phoneNumberId'] },
         },
         {
           name: 'send_text_message',
@@ -279,11 +287,14 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
       if (inv.capabilityName === 'messages.reply' || inv.capabilityName === 'send_text_message' || inv.capabilityName === 'send_template_message') {
         const reply = inv.capabilityName === 'messages.reply'
         const args = whatsappSendArgs(inv)
-        if ((reply || args.phoneNumberId !== undefined) && args.phoneNumberId !== phoneNumberId) throw new Error('phoneNumberId does not match this WhatsApp connection')
+        if ((reply || args.phoneNumberId !== undefined) && args.phoneNumberId !== phoneNumberId) {
+          throw new Error('phoneNumberId does not match this WhatsApp connection')
+        }
         body = { messaging_product: 'whatsapp', recipient_type: 'individual', to: args.to }
         if (reply) {
           const { text, replyToMessageId } = args
-          if (typeof text !== 'string' || !text.trim() || text.length > 4096 || typeof replyToMessageId !== 'string' || !replyToMessageId || replyToMessageId.length > 256) throw new Error('Invalid bound WhatsApp reply')
+          if (typeof text !== 'string' || !text.trim() || text.length > 4096
+            || typeof replyToMessageId !== 'string' || !replyToMessageId || replyToMessageId.length > 256) throw new Error('Invalid bound WhatsApp reply')
           Object.assign(body, { type: 'text', text: { body: text }, context: { message_id: replyToMessageId } })
         } else if (inv.capabilityName === 'send_text_message') {
           const { body: text, previewUrl } = args

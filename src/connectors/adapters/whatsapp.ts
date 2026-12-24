@@ -1,5 +1,7 @@
 import { InvalidCapabilityArgument } from '../types.js'
-import { META_GRAPH_URL, readWhatsappCloud, whatsappCallbackDataSchema, whatsappCloudReads, whatsappRecipientSchema, whatsappSendArgs } from './whatsapp-cloud.js'
+import {
+  META_GRAPH_URL, readWhatsappCloud, whatsappCallbackDataSchema, whatsappCloudReads, whatsappRecipientSchema, whatsappSendArgs,
+} from './whatsapp-cloud.js'
 import { declarativeRestConnector } from './declarative-rest.js'
 
 const base = declarativeRestConnector({
@@ -234,7 +236,9 @@ export const whatsappConnector: typeof base = {
         throw new Error('WhatsApp sends require phoneNumberId, the Meta sender phone number ID; businessAccountId (WABA ID) is not a sending ID')
       }
       // Dropping the retired argument would send the template with its values missing.
-      if (inv.capabilityName === 'template.send' && inv.args.parameters !== undefined) throw new InvalidCapabilityArgument('whatsapp template.send: pass template values in components, Meta\'s own array', 'parameters')
+      if (inv.capabilityName === 'template.send' && inv.args.parameters !== undefined) {
+        throw new InvalidCapabilityArgument('whatsapp template.send: pass template values in components, Meta\'s own array', 'parameters')
+      }
       return base.executeMutation!({ ...inv, args: whatsappSendArgs(inv) })
     }
     return base.executeMutation!(inv)

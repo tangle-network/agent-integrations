@@ -86,10 +86,13 @@ export function metaSha256(value: unknown): string | null {
 /** Check what every send shares and return its arguments with the recipient's plus. */
 export function whatsappSendArgs(inv: ConnectorInvocation): Record<string, unknown> & { to: string } {
   const { callbackData, components } = inv.args
-  const refuse = (field: string, rule: string) => new InvalidCapabilityArgument(`${inv.source.kind} ${inv.capabilityName}: ${field} ${rule}`, field)
+  const refuse = (field: string, rule: string) =>
+    new InvalidCapabilityArgument(`${inv.source.kind} ${inv.capabilityName}: ${field} ${rule}`, field)
   const to = metaRecipient(inv.args.to)
   if (!to) throw refuse('to', 'must be a phone number with its country code, 7 to 15 digits')
-  if (callbackData !== undefined && (typeof callbackData !== 'string' || !callbackData || callbackData.length > 256)) throw refuse('callbackData', 'must be 1 to 256 characters')
+  if (callbackData !== undefined && (typeof callbackData !== 'string' || !callbackData || callbackData.length > 256)) {
+    throw refuse('callbackData', 'must be 1 to 256 characters')
+  }
   if (components !== undefined && !Array.isArray(components)) throw refuse('components', 'must be the array of Meta template components')
   return { ...inv.args, to }
 }
@@ -104,8 +107,9 @@ function accessToken(inv: ConnectorInvocation): string {
 /** Meta's ID from the arguments. An OAuth connection may read only the account and number it was connected with. */
 function boundId(inv: ConnectorInvocation, key: 'wabaId' | 'phoneNumberId', label: string): string {
   const value = inv.args[key]
-  if (typeof value !== 'string' || !/^[0-9]{1,64}$/.test(value)) throw new Error(`Meta ${label} requires a ${key === 'wabaId' ? 'WABA ID' : 'phone number ID'}`)
-  if (inv.source.kind === 'whatsapp-business' && inv.source.metadata[key] !== value) throw new Error(`${key === 'wabaId' ? 'WABA ID' : 'Phone number ID'} does not match this OAuth connection`)
+  const name = key === 'wabaId' ? 'WABA ID' : 'phone number ID'
+  if (typeof value !== 'string' || !/^[0-9]{1,64}$/.test(value)) throw new Error(`Meta ${label} requires a ${name}`)
+  if (inv.source.kind === 'whatsapp-business' && inv.source.metadata[key] !== value) throw new Error(`${name} does not match this OAuth connection`)
   return value
 }
 
@@ -113,20 +117,22 @@ async function graphRead(inv: ConnectorInvocation, path: string, label: string):
   const response = await fetch(`${META_GRAPH_URL}/${path}`, {
     headers: { authorization: `Bearer ${accessToken(inv)}`, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(10_000),
   })
-  if (!response.ok) throw metaRefusal(`Meta ${label} failed (HTTP ${response.status})`, response.status, await response.text().catch(() => ''), inv.source.id)
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    throw metaRefusal(`Meta ${label} failed (HTTP ${response.status})`, response.status, body, inv.source.id)
+  }
   return response.json()
 }
 
 /** Answer one of `whatsappCloudReads`, or undefined for another capability. */
 export async function readWhatsappCloud(inv: ConnectorInvocation): Promise<CapabilityReadResult | undefined> {
   switch (inv.capabilityName) {
-    case 'numbers.list': {
-      const wabaId = boundId(inv, 'wabaId', 'number inventory')
-      return { data: await graphRead(inv, `${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,code_verification_status&limit=100`, 'number inventory'), fetchedAt: Date.now() }
-    }
+    case 'numbers.list':
     case 'webhooks.status': {
       const wabaId = boundId(inv, 'wabaId', 'number inventory')
-      return { data: await graphRead(inv, `${wabaId}/subscribed_apps`, 'number inventory'), fetchedAt: Date.now() }
+      const path = inv.capabilityName === 'webhooks.status' ? 'subscribed_apps'
+        : 'phone_numbers?fields=id,display_phone_number,verified_name,code_verification_status&limit=100'
+      return { data: await graphRead(inv, `${wabaId}/${path}`, 'number inventory'), fetchedAt: Date.now() }
     }
     case 'numbers.get': return { data: await readNumber(inv), fetchedAt: Date.now() }
     case 'templates.list': return { data: await readTemplates(inv), fetchedAt: Date.now() }
@@ -137,7 +143,9 @@ export async function readWhatsappCloud(inv: ConnectorInvocation): Promise<Capab
 async function readNumber(inv: ConnectorInvocation): Promise<MetaNumber> {
   const phoneNumberId = boundId(inv, 'phoneNumberId', 'number read')
   const row = await graphRead(inv, `${phoneNumberId}?fields=id,display_phone_number,verified_name,name_status,quality_rating`, 'number read')
-  if (!record(row) || row.id !== phoneNumberId || typeof row.display_phone_number !== 'string') throw new Error('Meta returned an unreadable phone number')
+  if (!record(row) || row.id !== phoneNumberId || typeof row.display_phone_number !== 'string') {
+    throw new Error('Meta returned an unreadable phone number')
+  }
   return {
     phoneNumberId,
     displayPhoneNumber: row.display_phone_number,
@@ -174,7 +182,9 @@ async function readTemplates(inv: ConnectorInvocation): Promise<MetaTemplate[]> 
 }
 
 function readTemplate(row: unknown): MetaTemplate {
-  if (!record(row) || typeof row.id !== 'string' || typeof row.name !== 'string' || typeof row.language !== 'string') throw new Error('Meta returned an unreadable template')
+  if (!record(row) || typeof row.id !== 'string' || typeof row.name !== 'string' || typeof row.language !== 'string') {
+    throw new Error('Meta returned an unreadable template')
+  }
   const components = Array.isArray(row.components) ? row.components.filter(record) : []
   const component = (type: string) => components.find(part => String(part.type).toUpperCase() === type)
   const text = component('BODY')?.text
