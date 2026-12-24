@@ -11,7 +11,7 @@ import { normalizeTelegramConversation } from './telegram.js'
 
 export * from './core.js'
 export { buildMessagingReply, buildMessagingMediaReply, type ConversationReply, type ConversationMediaReplyDescriptor } from './reply.js'
-export { buildMetaWhatsappSend, type MetaWhatsappSend } from './whatsapp-send.js'
+export { buildMetaWhatsappSend, isTemplateValue, type MetaWhatsappSend } from './whatsapp-send.js'
 export type { WhatsappContent } from './whatsapp.js'
 export { listConversationChannels, conversationEndpointOptions, type ConversationChannel, type ConversationEndpointOption } from './channels.js'
 export { conversationPresenceCapabilities, buildConversationReaction, buildConversationTyping, buildConversationReadReceipt,
