@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.17
+
+- Export isTemplateValue, so Hub can refuse a value before it queues the send (#482)
+- Send WhatsApp templates and receive files and taps (#481)
+- chore(deps): bump mysql2 from 3.24.4 to 3.25.0 (#480)
+
 ## 1.0.16
 
 - Expose Scenario project models and input schemas through read-only Hub MCP grants
