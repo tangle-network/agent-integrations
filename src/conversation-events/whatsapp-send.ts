@@ -25,8 +25,9 @@ export interface MetaWhatsappSend {
 
 const text = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max && !value.includes('\0')
-/** Meta refuses a value with a line break, a tab or more than four spaces in a row. */
-const templateValue = (value: unknown): value is string =>
+/** Whether Meta takes this as a template value: 1 to 200 characters on one line, without a tab or more than four spaces in a row.
+ * Exported so a host can refuse a value before it plans the send. */
+export const isTemplateValue = (value: unknown): value is string =>
   text(value, 200) && !/[\u0000-\u001f\u007f\u0085\u2028\u2029]| {5}/.test(value)
 
 /**
@@ -64,7 +65,7 @@ export function buildMetaWhatsappSend(input: MetaWhatsappSend): ReturnType<typeo
   }
   for (const item of parameters) {
     if (!/^[a-z][a-z0-9_]{0,63}$/.test(item.name)) return fail('A WhatsApp template value needs its variable name')
-    if (!templateValue(item.value)) {
+    if (!isTemplateValue(item.value)) {
       return fail(`Template value ${item.name} must be 1 to 200 characters on one line, without a tab or more than four spaces in a row`)
     }
   }

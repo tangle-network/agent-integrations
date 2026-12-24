@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { whatsappConnector } from '../src/connectors/adapters/whatsapp.js'
 import { whatsappBusiness } from '../src/connectors/adapters/whatsapp-business.js'
 import type { ConnectorAdapter, ResolvedDataSource } from '../src/connectors/types.js'
-import { buildMessagingReply, buildMetaWhatsappSend, normalizeConversationEvent, type MetaWhatsappSend } from '../src/conversation-events/index.js'
+import { buildMessagingReply, buildMetaWhatsappSend, isTemplateValue, normalizeConversationEvent, type MetaWhatsappSend } from '../src/conversation-events/index.js'
 import { downloadMetaMedia, META_GRAPH_URL, META_GRAPH_VERSION, metaFailure } from '../src/webhooks/index.js'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -376,4 +376,10 @@ describe('downloadMetaMedia', () => {
     expect(error).toMatchObject({ code: 'unavailable' })
     expect(String(error)).not.toMatch(/fbsbx|test-token/)
   })
+})
+
+/** Hub refuses a send with a value Meta would not take, before it is queued. */
+it('says which template values Meta takes', () => {
+  expect(['door hardware, RFI 14', 'a    b', 'x'.repeat(200)].map(isTemplateValue)).toEqual([true, true, true])
+  expect(['', '  ', 'two\nlines', 'a\tb', 'a     b', 'x'.repeat(201), 'a\u2028b', 4].map(isTemplateValue)).toEqual(Array(8).fill(false))
 })
