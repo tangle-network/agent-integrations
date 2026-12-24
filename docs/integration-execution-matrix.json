@@ -107794,8 +107794,8 @@
     "catalogAuth": null,
     "setupAuth": {
       "mode": "oauth2",
-      "authorizationUrl": "https://www.facebook.com/v21.0/dialog/oauth",
-      "tokenUrl": "https://graph.facebook.com/v21.0/oauth/access_token",
+      "authorizationUrl": "https://www.facebook.com/v26.0/dialog/oauth",
+      "tokenUrl": "https://graph.facebook.com/v26.0/oauth/access_token",
       "clientIdEnv": "WHATSAPP_BUSINESS_OAUTH_CLIENT_ID",
       "clientSecretEnv": "WHATSAPP_BUSINESS_OAUTH_CLIENT_SECRET",
       "scopeSeparator": " ",

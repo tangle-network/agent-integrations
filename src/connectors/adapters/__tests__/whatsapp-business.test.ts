@@ -51,7 +51,7 @@ describe('whatsappBusiness adapter', () => {
     url.searchParams.set('scope', auth.scopes.join(','))
     url.searchParams.set('state', 'state_abc')
     expect(url.host).toBe('www.facebook.com')
-    expect(url.pathname).toBe('/v21.0/dialog/oauth')
+    expect(url.pathname).toBe('/v26.0/dialog/oauth')
     expect(url.searchParams.get('scope')).toBe('whatsapp_business_messaging,whatsapp_business_management,business_management')
     expect(url.searchParams.get('client_id')).toBe('env_client_id')
     expect(url.searchParams.get('response_type')).toBe('code')
@@ -60,7 +60,7 @@ describe('whatsappBusiness adapter', () => {
   it('send_text_message posts a Meta-shaped JSON body to /{phoneNumberId}/messages', async () => {
     const fetchMock = mockFetch({
       messaging_product: 'whatsapp',
-      contacts: [{ input: '+14155551212', wa_id: '14155551212' }],
+      contacts: [{ input: '+14155550112', wa_id: '14155550112' }],
       messages: [{ id: 'wamid.ABC123', message_status: 'accepted' }],
     })
     const adapter = whatsappBusiness(opts)
@@ -68,7 +68,7 @@ describe('whatsappBusiness adapter', () => {
     const result = await adapter.executeMutation!({
       source: source(),
       capabilityName: 'send_text_message',
-      args: { to: '+14155551212', body: 'hello world', previewUrl: true },
+      args: { to: '+14155550112', body: 'hello world', previewUrl: true },
       idempotencyKey: 'k1',
     })
 
@@ -77,17 +77,17 @@ describe('whatsappBusiness adapter', () => {
     expect(result.data).toEqual({
       messageId: 'wamid.ABC123',
       messageStatus: 'accepted',
-      waId: '14155551212',
+      waId: '14155550112',
     })
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(String(url)).toBe('https://graph.facebook.com/v21.0/1234567890/messages')
+    expect(String(url)).toBe('https://graph.facebook.com/v26.0/1234567890/messages')
     expect(init.method).toBe('POST')
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer EAA_token_123')
     expect(JSON.parse(String(init.body))).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: '+14155551212',
+      to: '+14155550112',
       type: 'text',
       text: { body: 'hello world', preview_url: true },
     })
@@ -96,7 +96,7 @@ describe('whatsappBusiness adapter', () => {
   it('send_template_message uses the template payload shape with language code', async () => {
     const fetchMock = mockFetch({
       messages: [{ id: 'wamid.T1' }],
-      contacts: [{ input: '+14155551212', wa_id: '14155551212' }],
+      contacts: [{ input: '+14155550112', wa_id: '14155550112' }],
     })
     const adapter = whatsappBusiness(opts)
 
@@ -104,7 +104,7 @@ describe('whatsappBusiness adapter', () => {
       source: source(),
       capabilityName: 'send_template_message',
       args: {
-        to: '+14155551212',
+        to: '+14155550112',
         template: 'order_confirmation',
         language: 'en_US',
         components: [{ type: 'body', parameters: [{ type: 'text', text: 'Ada' }] }],
@@ -116,7 +116,7 @@ describe('whatsappBusiness adapter', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: '+14155551212',
+      to: '+14155550112',
       type: 'template',
       template: {
         name: 'order_confirmation',
@@ -143,19 +143,19 @@ describe('whatsappBusiness adapter', () => {
     })
 
     const [url] = fetchMock.mock.calls[0] as [string]
-    expect(String(url)).toContain('https://graph.facebook.com/v21.0/9876543210/message_templates?')
+    expect(String(url)).toContain('https://graph.facebook.com/v26.0/9876543210/message_templates?')
     expect(String(url)).toContain('limit=25')
     expect(String(url)).toContain('status=APPROVED')
     expect((result.data as { templates: unknown[] }).templates).toHaveLength(2)
   })
 
   it('test() probes the phone-number endpoint when metadata is set', async () => {
-    const fetchMock = mockFetch({ display_phone_number: '+1 415-555-1212' })
+    const fetchMock = mockFetch({ display_phone_number: '+1 415-555-0112' })
     const adapter = whatsappBusiness(opts)
     const result = await adapter.test(source())
     expect(result).toEqual({ ok: true })
     const [url] = fetchMock.mock.calls[0] as [string]
-    expect(String(url)).toContain('/v21.0/1234567890?fields=display_phone_number')
+    expect(String(url)).toContain('/v26.0/1234567890?fields=display_phone_number')
   })
 
   it('test() surfaces 401 as a typed reconnect reason', async () => {
@@ -174,7 +174,7 @@ describe('whatsappBusiness adapter', () => {
       adapter.executeMutation!({
         source: source({ metadata: { wabaId: '9876543210' } }),
         capabilityName: 'send_text_message',
-        args: { to: '+14155551212', body: 'hi' },
+        args: { to: '+14155550112', body: 'hi' },
         idempotencyKey: 'k4',
       }),
     ).rejects.toThrow(/phoneNumberId/)

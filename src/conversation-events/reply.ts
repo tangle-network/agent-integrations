@@ -17,8 +17,8 @@ type Failure = Exclude<ConversationEventNormalizationResult, { ok: true }>
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
-const fail = (message: string): Failure => ({ ok: false, code: 'invalid_payload', message })
-const validOperationId = (value: unknown): value is string =>
+export const fail = (message: string): Failure => ({ ok: false, code: 'invalid_payload', message })
+export const validOperationId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 255 && /^[\x21-\x7e]+$/.test(value)
 function validMediaHost(host: string): boolean {
   if (host.length > 253 || host.endsWith('.local') || host.endsWith('.localhost')
@@ -59,7 +59,8 @@ export function buildMessagingReply(
   text: string,
   operationId: string,
 ): { ok: true; reply: ConversationReply } | Failure {
-  const normalized = normalizeConversationEvent(input)
+  // Any WhatsApp message can be answered, including a tap or a type nobody can read.
+  const normalized = normalizeConversationEvent(input, { whatsappContent: true })
   if (!normalized.ok) return normalized
   const event = normalized.event
   if (typeof text !== 'string' || !text.trim() || text.length > 10000 || text.includes('\0')) return fail('Reply text is empty or exceeds its limit')
@@ -101,7 +102,7 @@ export function buildMessagingReply(
     if (text.length > 4096) return fail('WhatsApp text is limited to 4096 characters')
     const bound = object(input.payload)
     return { ok: true, reply: { idempotencyKey: operationId, action: `${event.provider}.messages.reply`, input: {
-      phoneNumberId: bound.phoneNumberId, to: event.sender.id, text, replyToMessageId: event.eventId,
+      phoneNumberId: bound.phoneNumberId, to: event.sender.address, text, replyToMessageId: event.eventId,
     } } }
   }
   if (event.provider === 'linq-whatsapp') {

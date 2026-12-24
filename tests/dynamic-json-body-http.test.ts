@@ -53,7 +53,7 @@ describe('dynamic JSON body fields over HTTP', () => {
         media: 'https://assets.example.test/asset.png', caption: 'Review this asset: yes / no / feedback' },
     })
     expect(result.status).toBe('committed')
-    expect(wire).toEqual([{ path: '/v21.0/20001/messages', method: 'POST', authorization: 'Bearer protocol-fixture',
+    expect(wire).toEqual([{ path: '/v26.0/20001/messages', method: 'POST', authorization: 'Bearer protocol-fixture',
       body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '+14155550102', type: 'image',
         image: { link: 'https://assets.example.test/asset.png', caption: 'Review this asset: yes / no / feedback' } } }])
   })
