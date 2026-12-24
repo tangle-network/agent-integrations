@@ -35,15 +35,16 @@ import {
   type CapabilityReadResult,
   type CapabilityMutationResult,
   type ConnectorCredentials,
-  CredentialsExpired,
 } from '../types.js'
-import { readWhatsappNumbers, whatsappNumbersCapability, whatsappWebhookStatusCapability } from './whatsapp-cloud.js'
+import { metaRefusal } from './meta-errors.js'
+import { META_GRAPH_URL as API, META_GRAPH_VERSION, readWhatsappCloud, whatsappCallbackDataSchema, whatsappCloudReads, whatsappRecipientSchema, whatsappSendArgs } from './whatsapp-cloud.js'
 import { exchangeAuthorizationCode } from '../oauth.js'
 
 const SCOPES = ['whatsapp_business_messaging', 'whatsapp_business_management', 'business_management']
-const AUTH_URL = 'https://www.facebook.com/v21.0/dialog/oauth'
-const TOKEN_URL = 'https://graph.facebook.com/v21.0/oauth/access_token'
-const API = 'https://graph.facebook.com/v21.0'
+const AUTH_URL = `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth`
+const TOKEN_URL = `${API}/oauth/access_token`
+/** The sender comes from the connection. When a caller names it, it must be the same one. */
+const SENDER = { type: 'string', pattern: '^[0-9]{1,64}$', description: 'Optional. Must be the phone number ID of this connection.' }
 
 export interface WhatsappBusinessOptions {
   clientId: string
@@ -69,11 +70,11 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
       category: 'comms',
       defaultConsistencyModel: 'advisory',
       capabilities: [
-        whatsappNumbersCapability, whatsappWebhookStatusCapability,
+        ...whatsappCloudReads,
         { name: 'messages.reply', class: 'mutation', cas: 'none', externalEffect: true,
           description: 'Reply to one authenticated incoming WhatsApp message from this OAuth connection number.',
           requiredScopes: ['whatsapp_business_messaging'],
-          parameters: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string', maxLength: 4096 }, replyToMessageId: { type: 'string' }, phoneNumberId: { type: 'string', pattern: '^[0-9]{1,64}$' } }, required: ['to', 'text', 'replyToMessageId', 'phoneNumberId'] },
+          parameters: { type: 'object', properties: { to: whatsappRecipientSchema, text: { type: 'string', maxLength: 4096 }, replyToMessageId: { type: 'string' }, phoneNumberId: { type: 'string', pattern: '^[0-9]{1,64}$' }, callbackData: whatsappCallbackDataSchema }, required: ['to', 'text', 'replyToMessageId', 'phoneNumberId'] },
         },
         {
           name: 'send_text_message',
@@ -85,9 +86,11 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
           parameters: {
             type: 'object',
             properties: {
-              to: { type: 'string', description: 'E.164 destination, e.g. +14155551212.' },
+              to: whatsappRecipientSchema,
               body: { type: 'string', description: 'Message body (≤4096 chars).' },
               previewUrl: { type: 'boolean', description: 'Render a link preview if body contains a URL.', default: false },
+              phoneNumberId: SENDER,
+              callbackData: whatsappCallbackDataSchema,
             },
             required: ['to', 'body'],
           },
@@ -102,13 +105,15 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
           parameters: {
             type: 'object',
             properties: {
-              to: { type: 'string', description: 'E.164 destination.' },
+              to: whatsappRecipientSchema,
               template: { type: 'string', description: 'Name of the approved template.' },
               language: { type: 'string', description: 'BCP-47 language code, e.g. en_US.', default: 'en_US' },
               components: {
                 type: 'array',
                 description: 'Optional Meta template components array (header/body/button parameter substitutions).',
               },
+              phoneNumberId: SENDER,
+              callbackData: whatsappCallbackDataSchema,
             },
             required: ['to', 'template'],
           },
@@ -204,7 +209,8 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
 
     async executeRead(inv: ConnectorInvocation): Promise<CapabilityReadResult> {
       const accessToken = readAccessToken(inv.source.credentials)
-      if ((inv.capabilityName === 'numbers.list' || inv.capabilityName === 'webhooks.status')) return readWhatsappNumbers(inv)
+      const cloudRead = await readWhatsappCloud(inv)
+      if (cloudRead) return cloudRead
       if (inv.capabilityName === 'list_message_templates') {
         const wabaId = readMetaString(inv.source.metadata, 'wabaId')
         const { limit, status } = inv.args as { limit?: number; status?: string }
@@ -270,39 +276,27 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
       const phoneNumberId = readMetaString(inv.source.metadata, 'phoneNumberId')
       const url = `${API}/${encodeURIComponent(phoneNumberId)}/messages`
       let body: Record<string, unknown>
-      if (inv.capabilityName === 'messages.reply') {
-        const { to, text, replyToMessageId } = inv.args
-        if (inv.args.phoneNumberId !== phoneNumberId || typeof to !== 'string' || !/^[1-9]\d{6,14}$/.test(to)
-          || typeof text !== 'string' || !text.trim() || text.length > 4096 || typeof replyToMessageId !== 'string' || !replyToMessageId || replyToMessageId.length > 256) throw new Error('Invalid bound WhatsApp reply')
-        body = { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text',
-          text: { body: text }, context: { message_id: replyToMessageId } }
-      } else if (inv.capabilityName === 'send_text_message') {
-        const { to, body: text, previewUrl } = inv.args as { to: string; body: string; previewUrl?: boolean }
-        body = {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to,
-          type: 'text',
-          text: { body: text, preview_url: previewUrl ?? false },
-        }
-      } else if (inv.capabilityName === 'send_template_message') {
-        const { to, template, language, components } = inv.args as {
-          to: string
-          template: string
-          language?: string
-          components?: unknown[]
-        }
-        body = {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to,
-          type: 'template',
-          template: {
+      if (inv.capabilityName === 'messages.reply' || inv.capabilityName === 'send_text_message' || inv.capabilityName === 'send_template_message') {
+        const reply = inv.capabilityName === 'messages.reply'
+        const args = whatsappSendArgs(inv)
+        if ((reply || args.phoneNumberId !== undefined) && args.phoneNumberId !== phoneNumberId) throw new Error('phoneNumberId does not match this WhatsApp connection')
+        body = { messaging_product: 'whatsapp', recipient_type: 'individual', to: args.to }
+        if (reply) {
+          const { text, replyToMessageId } = args
+          if (typeof text !== 'string' || !text.trim() || text.length > 4096 || typeof replyToMessageId !== 'string' || !replyToMessageId || replyToMessageId.length > 256) throw new Error('Invalid bound WhatsApp reply')
+          Object.assign(body, { type: 'text', text: { body: text }, context: { message_id: replyToMessageId } })
+        } else if (inv.capabilityName === 'send_text_message') {
+          const { body: text, previewUrl } = args
+          Object.assign(body, { type: 'text', text: { body: text, ...(previewUrl === undefined ? {} : { preview_url: previewUrl }) } })
+        } else {
+          const { template, language, components } = args
+          Object.assign(body, { type: 'template', template: {
             name: template,
             language: { code: language ?? 'en_US' },
             ...(Array.isArray(components) && components.length > 0 ? { components } : {}),
-          },
+          } })
         }
+        if (args.callbackData !== undefined) body.biz_opaque_callback_data = args.callbackData
       } else if (inv.capabilityName === 'messages.mark-read') {
         const { messageId } = inv.args as { messageId: string }
         if (typeof messageId !== 'string' || messageId.length === 0) {
@@ -325,14 +319,7 @@ export function whatsappBusiness(opts: WhatsappBusinessOptions): ConnectorAdapte
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(15_000),
       })
-      if (res.status === 401) {
-        throw new CredentialsExpired('WhatsApp Business rejected token (401)', inv.source.id)
-      }
-      if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        // Meta returns errors as 4xx with a JSON body; surface fb-trace-id if present.
-        throw new Error(`whatsapp-business ${inv.capabilityName} HTTP ${res.status}: ${text.slice(0, 300)}`)
-      }
+      if (!res.ok) throw await refused(res, inv.source.id, `whatsapp-business ${inv.capabilityName}`)
       if (inv.capabilityName === 'messages.mark-read') {
         const json = (await res.json().catch(() => ({}))) as { success?: boolean }
         return {
@@ -427,18 +414,18 @@ function readMetaString(meta: Record<string, unknown>, key: string): string {
   return v
 }
 
+async function refused(res: Response, dataSourceId: string, call: string): Promise<Error> {
+  const text = await res.text().catch(() => '')
+  const message = res.status === 401 ? 'WhatsApp Business rejected token (401)' : `${call} HTTP ${res.status}: ${text.slice(0, 300)}`
+  return metaRefusal(message, res.status, text, dataSourceId)
+}
+
 async function graphGet(url: string, accessToken: string, dataSourceId: string): Promise<unknown> {
   const res = await fetch(url, {
     headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
     signal: AbortSignal.timeout(10_000),
   })
-  if (res.status === 401) {
-    throw new CredentialsExpired('WhatsApp Business rejected token (401)', dataSourceId)
-  }
-  if (!res.ok) {
-    const t = await res.text().catch(() => '')
-    throw new Error(`whatsapp-business HTTP ${res.status}: ${t.slice(0, 200)}`)
-  }
+  if (!res.ok) throw await refused(res, dataSourceId, 'whatsapp-business')
   return (await res.json()) as unknown
 }
 
@@ -475,13 +462,7 @@ async function uploadMedia(inv: ConnectorInvocation, accessToken: string): Promi
     body: form,
     signal: AbortSignal.timeout(30_000),
   })
-  if (res.status === 401) {
-    throw new CredentialsExpired('WhatsApp Business rejected token (401)', inv.source.id)
-  }
-  if (!res.ok) {
-    const t = await res.text().catch(() => '')
-    throw new Error(`whatsapp-business media.upload HTTP ${res.status}: ${t.slice(0, 300)}`)
-  }
+  if (!res.ok) throw await refused(res, inv.source.id, `whatsapp-business media.upload`)
   const json = (await res.json()) as { id?: string }
   return {
     status: 'committed',
@@ -521,13 +502,7 @@ async function createTemplate(inv: ConnectorInvocation, accessToken: string): Pr
     body: JSON.stringify({ name, language, category, components }),
     signal: AbortSignal.timeout(15_000),
   })
-  if (res.status === 401) {
-    throw new CredentialsExpired('WhatsApp Business rejected token (401)', inv.source.id)
-  }
-  if (!res.ok) {
-    const t = await res.text().catch(() => '')
-    throw new Error(`whatsapp-business templates.create HTTP ${res.status}: ${t.slice(0, 300)}`)
-  }
+  if (!res.ok) throw await refused(res, inv.source.id, `whatsapp-business templates.create`)
   const json = (await res.json()) as { id?: string; status?: string; category?: string }
   return {
     status: 'committed',
@@ -552,13 +527,7 @@ async function deleteTemplate(inv: ConnectorInvocation, accessToken: string): Pr
     headers: { authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(15_000),
   })
-  if (res.status === 401) {
-    throw new CredentialsExpired('WhatsApp Business rejected token (401)', inv.source.id)
-  }
-  if (!res.ok) {
-    const t = await res.text().catch(() => '')
-    throw new Error(`whatsapp-business templates.delete HTTP ${res.status}: ${t.slice(0, 300)}`)
-  }
+  if (!res.ok) throw await refused(res, inv.source.id, `whatsapp-business templates.delete`)
   const json = (await res.json().catch(() => ({}))) as { success?: boolean }
   return {
     status: 'committed',

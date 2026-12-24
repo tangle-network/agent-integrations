@@ -51,7 +51,7 @@ describe('whatsapp messages.reply', () => {
       capabilityName: 'messages.reply',
       args: {
         phoneNumberId: '123456789',
-        to: '+14155551234',
+        to: '+14155550134',
         text: 'replying inline',
         replyToMessageId: 'wamid.orig',
       },
@@ -60,7 +60,7 @@ describe('whatsapp messages.reply', () => {
 
     expect(result.status).toBe('committed')
     expect(requestMethod).toBe('POST')
-    expect(requestUrl).toBe('https://graph.facebook.com/v21.0/123456789/messages')
+    expect(requestUrl).toBe('https://graph.facebook.com/v26.0/123456789/messages')
     const parsed = JSON.parse(requestBody ?? '{}') as {
       messaging_product: string
       to: string
@@ -69,7 +69,7 @@ describe('whatsapp messages.reply', () => {
       text: { body: string }
     }
     expect(parsed.messaging_product).toBe('whatsapp')
-    expect(parsed.to).toBe('+14155551234')
+    expect(parsed.to).toBe('+14155550134')
     expect(parsed.context.message_id).toBe('wamid.orig')
     expect(parsed.text.body).toBe('replying inline')
   })
@@ -93,7 +93,7 @@ describe('whatsapp messages.react', () => {
       capabilityName: 'messages.react',
       args: {
         phoneNumberId: '123456789',
-        to: '+14155551234',
+        to: '+14155550134',
         messageId: 'wamid.target',
         emoji: '🔥',
       },
@@ -115,11 +115,11 @@ describe('WhatsApp Cloud API send routing', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const sends = [
-    ['messages.send', { to: '+14155551234', text: 'Hello' }],
-    ['media.send', { to: '+14155551234', type: 'image', media: 'https://example.com/photo.jpg' }],
-    ['template.send', { to: '+14155551234', templateName: 'hello_world', language: 'en_US', parameters: [] }],
-    ['messages.reply', { to: '+14155551234', text: 'Hello', replyToMessageId: 'wamid.original' }],
-    ['messages.react', { to: '+14155551234', messageId: 'wamid.original', emoji: '👍' }],
+    ['messages.send', { to: '+14155550134', text: 'Hello' }],
+    ['media.send', { to: '+14155550134', type: 'image', media: 'https://example.com/photo.jpg' }],
+    ['template.send', { to: '+14155550134', templateName: 'hello_world', language: 'en_US', components: [] }],
+    ['messages.reply', { to: '+14155550134', text: 'Hello', replyToMessageId: 'wamid.original' }],
+    ['messages.react', { to: '+14155550134', messageId: 'wamid.original', emoji: '👍' }],
   ] as const
 
   it.each(sends)('%s uses an explicit phone number ID on the Facebook Graph host', async (capabilityName, args) => {
@@ -128,7 +128,7 @@ describe('WhatsApp Cloud API send routing', () => {
     await whatsappConnector.executeMutation!({ source: source(), capabilityName,
       args: { ...args, phoneNumberId: '123456789' }, idempotencyKey: 'route-1' })
     const [url, init] = fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit]
-    expect(String(url)).toBe('https://graph.facebook.com/v21.0/123456789/messages')
+    expect(String(url)).toBe('https://graph.facebook.com/v26.0/123456789/messages')
     expect(init.method).toBe('POST')
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer whatsapp_secret')
   })
@@ -145,7 +145,7 @@ describe('WhatsApp Cloud API send routing', () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
     await expect(whatsappConnector.executeMutation!({ source: source(), capabilityName: 'messages.send',
-      args: { phoneNumberId, to: '+14155551234', text: 'Hello' }, idempotencyKey: 'invalid-id' })).rejects.toThrow(/phoneNumberId/)
+      args: { phoneNumberId, to: '+14155550134', text: 'Hello' }, idempotencyKey: 'invalid-id' })).rejects.toThrow(/phoneNumberId/)
     expect(fetch).not.toHaveBeenCalled()
   })
 
@@ -153,14 +153,14 @@ describe('WhatsApp Cloud API send routing', () => {
     const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => jsonResponse({ id: 'system-user-1' }))
     vi.stubGlobal('fetch', fetch)
     expect(await whatsappConnector.test!(source())).toEqual({ ok: true })
-    expect(String(fetch.mock.calls[0]?.[0])).toBe('https://graph.facebook.com/v21.0/me?fields=id')
+    expect(String(fetch.mock.calls[0]?.[0])).toBe('https://graph.facebook.com/v26.0/me?fields=id')
   })
 
   it('rejects an ambiguous request containing both account and phone IDs', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
     await expect(whatsappConnector.executeMutation!({ source: source(), capabilityName: 'messages.send',
-      args: { phoneNumberId: '123456789', businessAccountId: '987654321', to: '+14155551234', text: 'Hello' },
+      args: { phoneNumberId: '123456789', businessAccountId: '987654321', to: '+14155550134', text: 'Hello' },
       idempotencyKey: 'ambiguous-id' })).rejects.toThrow(/phoneNumberId/)
     expect(fetch).not.toHaveBeenCalled()
   })
@@ -205,7 +205,7 @@ describe('whatsapp contacts.list', () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         requestUrl = String(input)
         requestMethod = init?.method
-        return jsonResponse({ data: [{ wa_id: '14155551234', profile: { name: 'Alice' } }] })
+        return jsonResponse({ data: [{ wa_id: '14155550134', profile: { name: 'Alice' } }] })
       }),
     )
 

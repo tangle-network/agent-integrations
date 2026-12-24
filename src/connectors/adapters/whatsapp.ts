@@ -1,4 +1,5 @@
-import { readWhatsappNumbers, whatsappNumbersCapability, whatsappWebhookStatusCapability } from './whatsapp-cloud.js'
+import { InvalidCapabilityArgument } from '../types.js'
+import { META_GRAPH_URL, readWhatsappCloud, whatsappCallbackDataSchema, whatsappCloudReads, whatsappRecipientSchema, whatsappSendArgs } from './whatsapp-cloud.js'
 import { declarativeRestConnector } from './declarative-rest.js'
 
 const base = declarativeRestConnector({
@@ -11,7 +12,8 @@ const base = declarativeRestConnector({
   },
   category: 'comms',
   defaultConsistencyModel: 'advisory',
-  baseUrl: 'https://graph.facebook.com/v21.0',
+  baseUrl: META_GRAPH_URL,
+  errorModel: 'meta',
   // Validate the token identity without requiring a model-supplied sending ID.
   test: { method: 'GET', path: '/me', query: { fields: 'id' } },
   capabilities: [
@@ -22,9 +24,10 @@ const base = declarativeRestConnector({
       parameters: {
         type: 'object',
         properties: {
-          to: { type: 'string', description: 'Recipient phone number' },
+          to: whatsappRecipientSchema,
           text: { type: 'string', description: 'Message text' },
           phoneNumberId: { type: 'string', pattern: '^[0-9]+$', maxLength: 64, description: 'Meta phone number ID for the sender, not a WhatsApp Business Account (WABA) ID.' },
+          callbackData: whatsappCallbackDataSchema,
         },
         required: ['to', 'text', 'phoneNumberId'],
       },
@@ -37,6 +40,7 @@ const base = declarativeRestConnector({
           to: '{to}',
           type: 'text',
           text: { body: '{text}' },
+          biz_opaque_callback_data: '{callbackData}',
         },
       },
       cas: 'none',
@@ -48,7 +52,7 @@ const base = declarativeRestConnector({
       parameters: {
         type: 'object',
         properties: {
-          to: { type: 'string', description: 'Recipient phone number' },
+          to: whatsappRecipientSchema,
           type: {
             type: 'string',
             enum: ['image', 'audio', 'video', 'document'],
@@ -81,11 +85,12 @@ const base = declarativeRestConnector({
       parameters: {
         type: 'object',
         properties: {
-          to: { type: 'string', description: 'Recipient phone number' },
+          to: whatsappRecipientSchema,
           templateName: { type: 'string', description: 'Name of the template' },
           language: { type: 'string', description: 'Template language code (e.g., en, es)' },
-          parameters: { type: 'array', description: 'Template parameter values' },
+          components: { type: 'array', items: { type: 'object' }, description: 'Meta template components array: body and button values.' },
           phoneNumberId: { type: 'string', pattern: '^[0-9]+$', maxLength: 64, description: 'Meta phone number ID for the sender, not a WhatsApp Business Account (WABA) ID.' },
+          callbackData: whatsappCallbackDataSchema,
         },
         required: ['to', 'templateName', 'language', 'phoneNumberId'],
       },
@@ -94,13 +99,15 @@ const base = declarativeRestConnector({
         path: '/{phoneNumberId}/messages',
         body: {
           messaging_product: 'whatsapp',
+          recipient_type: 'individual',
           to: '{to}',
           type: 'template',
           template: {
             name: '{templateName}',
             language: { code: '{language}' },
-            components: { body: { parameters: '{parameters}' } },
+            components: '{components}',
           },
+          biz_opaque_callback_data: '{callbackData}',
         },
       },
       cas: 'none',
@@ -112,10 +119,11 @@ const base = declarativeRestConnector({
       parameters: {
         type: 'object',
         properties: {
-          to: { type: 'string', description: 'Recipient phone number' },
+          to: whatsappRecipientSchema,
           text: { type: 'string', description: 'Reply text body' },
           replyToMessageId: { type: 'string', description: 'WAMID of the message to reply to' },
           phoneNumberId: { type: 'string', pattern: '^[0-9]+$', maxLength: 64, description: 'Meta phone number ID for the sender, not a WhatsApp Business Account (WABA) ID.' },
+          callbackData: whatsappCallbackDataSchema,
         },
         required: ['to', 'text', 'replyToMessageId', 'phoneNumberId'],
       },
@@ -129,6 +137,7 @@ const base = declarativeRestConnector({
           context: { message_id: '{replyToMessageId}' },
           type: 'text',
           text: { body: '{text}' },
+          biz_opaque_callback_data: '{callbackData}',
         },
       },
       cas: 'none',
@@ -141,7 +150,7 @@ const base = declarativeRestConnector({
       parameters: {
         type: 'object',
         properties: {
-          to: { type: 'string', description: 'Recipient phone number' },
+          to: whatsappRecipientSchema,
           messageId: { type: 'string', description: 'WAMID of the message to react to' },
           emoji: { type: 'string', description: 'Emoji to react with (empty string removes existing reaction)' },
           phoneNumberId: { type: 'string', pattern: '^[0-9]+$', maxLength: 64, description: 'Meta phone number ID for the sender, not a WhatsApp Business Account (WABA) ID.' },
@@ -213,10 +222,9 @@ export const whatsappConnector: typeof base = {
       && (metadata.phoneNumberId === undefined || typeof metadata.phoneNumberId === 'string' && /^[0-9]{1,64}$/.test(metadata.phoneNumberId))
       ? metadata : null
   },
-  manifest: { ...base.manifest, capabilities: [...base.manifest.capabilities, whatsappNumbersCapability, whatsappWebhookStatusCapability] },
+  manifest: { ...base.manifest, capabilities: [...base.manifest.capabilities, ...whatsappCloudReads] },
   async executeRead(inv) {
-    if ((inv.capabilityName === 'numbers.list' || inv.capabilityName === 'webhooks.status')) return readWhatsappNumbers(inv)
-    return base.executeRead!(inv)
+    return await readWhatsappCloud(inv) ?? base.executeRead!(inv)
   },
   async executeMutation(inv) {
     if (sendCapabilities.has(inv.capabilityName)) {
@@ -225,6 +233,9 @@ export const whatsappConnector: typeof base = {
         || !/^[0-9]{1,64}$/.test(phoneNumberId)) {
         throw new Error('WhatsApp sends require phoneNumberId, the Meta sender phone number ID; businessAccountId (WABA ID) is not a sending ID')
       }
+      // Dropping the retired argument would send the template with its values missing.
+      if (inv.capabilityName === 'template.send' && inv.args.parameters !== undefined) throw new InvalidCapabilityArgument('whatsapp template.send: pass template values in components, Meta\'s own array', 'parameters')
+      return base.executeMutation!({ ...inv, args: whatsappSendArgs(inv) })
     }
     return base.executeMutation!(inv)
   },

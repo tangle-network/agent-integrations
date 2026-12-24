@@ -1,6 +1,7 @@
 # WhatsApp sending IDs
 
-The API-key `whatsapp` adapter sends through `graph.facebook.com/v21.0`.
+Every WhatsApp call uses `META_GRAPH_VERSION`, set once in
+`src/connectors/adapters/whatsapp-cloud.ts` and exported from `/webhooks`.
 Its `messages.send`, `media.send`, `template.send`, `messages.reply`, and
 `messages.react` actions require `phoneNumberId`, the Meta ID of the sender's
 registered phone number. A WhatsApp Business Account ID (`businessAccountId`)
@@ -26,3 +27,39 @@ the same Meta app. Status callbacks are not agent commands. Text is bounded to
 Meta does not expose an idempotency key for message sends. API-key and OAuth
 replies declare `cas: none`; consumers must retain an attempted effect before
 calling Meta and must not repeat an ambiguous send automatically.
+
+## Numbers
+
+A recipient is sent to Meta with its plus, for example `+12025550118`. Without
+it Meta adds the sender's own country code, which can reach another person.
+Every send accepts the number with or without the plus and refuses anything
+else before the request.
+
+## Text and templates
+
+`buildMetaWhatsappSend` plans a message that starts from us and quotes nothing.
+`buildMessagingReply` answers one message and quotes it. Templates take
+`components`, Meta's own array. `callbackData` comes back on delivery statuses
+as `biz_opaque_callback_data`, so a send whose answer was lost can be matched.
+
+`numbers.get` and `templates.list` read the number's name status and each
+template's status and category. Check the category as well as the status before a
+send: Meta can move an approved template to `MARKETING`.
+
+## Incoming types
+
+`normalizeConversationEvent(value, { whatsappContent: true })` reads files,
+captions, voice notes, taps, reactions, locations and contact cards into
+`event.content`, and puts the quoted message ID in `parentEventIds`. A type
+nobody can read becomes `unreadable`, so the person still gets an answer.
+Without the option only text and files are read.
+
+`downloadMetaMedia` fetches one file and checks its size and SHA-256.
+
+## Refusals
+
+A refused call throws a typed error with the HTTP `status` and Meta's
+`body.error.code`. `metaFailure` turns those into a reason and says whether the
+message did not go, can be tried again, or may have gone. Its codes and the file
+hosts in `downloadMetaMedia` come from memory of Meta's documentation and were
+not checked against it.

@@ -24,6 +24,7 @@ import {
   signSigV4,
 } from './aws-sigv4.js'
 import { classifyGoogleError, googleErrorClass, googleErrorCodes } from './google-errors.js'
+import { metaRefusal } from './meta-errors.js'
 
 export type RestCredentialPlacement =
   | { kind: 'bearer' }
@@ -93,8 +94,10 @@ export interface RestConnectorSpec {
    *  `ProviderRateLimited` carrying its reason, since reconnecting cannot
    *  enable an API or refill a quota. A Google Ads code decides even on a 401:
    *  CUSTOMER_NOT_FOUND is a `ProviderRequestError`, NOT_ADS_USER a
-   *  `ProviderConfigError`. Any other refusal is thrown as without a model. */
-  errorModel?: 'google'
+   *  `ProviderConfigError`. Any other refusal is thrown as without a model.
+   *  `'meta'` is the Graph API's: `metaRefusal` keeps `error.code`, and only a
+   *  401 or code 190 is `CredentialsExpired`. */
+  errorModel?: 'google' | 'meta'
   credentialPlacement?: RestCredentialPlacement
   defaultHeaders?: Record<string, string>
   /** Header the provider deduplicates retried mutations on (Notion:
@@ -667,10 +670,9 @@ export async function executeRestRequest(
       const operation = inv.capabilityName === '__test__' ? 'test' : inv.capabilityName
       throw classifyGoogleError(res.status, body, `${spec.kind} ${operation}`, inv.source.id)
     }
-    throw providerRefusal(
-      `${spec.kind} ${request.method} ${url.pathname} HTTP ${res.status}: ${text.slice(0, 300)}`,
-      googleErrorCodes(body),
-    )
+    const message = `${spec.kind} ${request.method} ${url.pathname} HTTP ${res.status}: ${text.slice(0, 300)}`
+    if (spec.errorModel === 'meta') throw metaRefusal(message, res.status, body, inv.source.id)
+    throw providerRefusal(message, googleErrorCodes(body))
   }
   if (request.responseBody === 'base64') {
     const bytes = boundedBytes ?? Buffer.from(await res.arrayBuffer())
