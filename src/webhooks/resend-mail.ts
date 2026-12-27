@@ -7,6 +7,7 @@ const MAX_NOTIFICATION = 1_048_576
 /** The words, the headers and the list of files. Pictures inside the HTML are asked for apart, so this is far more than a person writes. */
 const MAX_MAIL = 10 * 1_048_576
 const MAX_FILES = 50
+const MAX_BYTES = 25 * 1_048_576
 
 export interface ReadResendMailOptions {
   /** The signing secret of the webhook, `whsec_…`. */
@@ -263,9 +264,9 @@ async function twice<T>(run: () => Promise<T>): Promise<T> {
 
 /** Every file, either with its bytes or with the reason why not. One after the other, so no more than the limit is ever held. */
 async function readFiles(options: ReadResendMailOptions, mail: NonNullable<ReturnType<typeof parseResendMail>>): Promise<Pick<ReceivedMail, 'attachments' | 'missing'>> {
-  const attachments: MailFile[] = [], missing: MissingMailFile[] = [], files = new Map(mail.files?.map(file => [file.id, file]))
+  const attachments: MailFile[] = [], missing: MissingMailFile[] = [], files = new Map((mail.files ?? []).map(file => [file.id, file]))
   const infected = mail.headers['x-ses-virus-verdict']?.toUpperCase() === 'FAIL'
-  let left = options.maxBytes ?? 25 * 1_048_576, listing: Unread | null = null
+  let left = options.maxBytes ?? MAX_BYTES, listing: Unread | null = null
   if (!mail.files || files.size && !infected) {
     try {
       const listed = await twice(async () => json(await fetchBytes(options, `${API}${encodeURIComponent(mail.id)}/attachments?limit=100`, MAX_MAIL, 15_000, options.apiKey)))
@@ -309,7 +310,7 @@ async function readFiles(options: ReadResendMailOptions, mail: NonNullable<Retur
  * file that could not come is in `missing`.
  */
 export async function readResendMail(request: Request, options: ReadResendMailOptions): Promise<ReceivedMail | MailNotice | OtherMailEvent> {
-  const { secret, apiKey, maxBytes = 1 } = options
+  const { secret, apiKey, maxBytes = MAX_BYTES } = options
   if (!secret?.startsWith('whsec_') || !apiKey) throw new ResendMailError('setup', 'readResendMail needs the webhook’s signing secret, which begins with whsec_, and an API key')
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new ResendMailError('setup', 'maxBytes must be a positive whole number')
   if (request.bodyUsed) throw new ResendMailError('setup', 'Pass the request to readResendMail before anything reads its body')
@@ -321,7 +322,7 @@ export async function readResendMail(request: Request, options: ReadResendMailOp
   let event: unknown
   try { event = JSON.parse(body) } catch { /* Refused below. */ }
   if (!isJson(event) || typeof event.type !== 'string') throw new ResendMailError('unreadable', 'The notification is signed and names no event')
-  const id = request.headers.get('svix-id')!, { type } = event, data = isJson(event.data) ? event.data : {}, at = isoTime(event.created_at) ?? new Date().toISOString()
+  const id = request.headers.get('svix-id')!, type = event.type, data = isJson(event.data) ? event.data : {}, at = isoTime(event.created_at) ?? new Date().toISOString()
   if (type !== 'email.received') return parseNotice(id, type, at, data) ?? { kind: 'other', id, type, at, data }
 
   const mailId = string(data.email_id)
