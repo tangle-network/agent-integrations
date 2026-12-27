@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { metaErrorCode, metaFailure } from '../connectors/adapters/meta-errors.js'
 import { META_GRAPH_URL, metaSha256 } from '../connectors/adapters/whatsapp-cloud.js'
+import { readAtMost } from './read-at-most.js'
 
 export class MetaMediaError extends Error {
   override readonly name = 'MetaMediaError'
@@ -52,6 +53,7 @@ export async function downloadMetaMedia(input: {
 
     const response = await get(url, 60_000)
     const bytes = await readAtMost(response, maxBytes)
+    if (!bytes) throw tooLarge(maxBytes)
     if (size !== undefined && size !== bytes.byteLength) throw new MetaMediaError('mismatch', 'The file is not the size Meta reported')
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     if ([found?.sha256, expectedSha256].some(expected => expected !== undefined && metaSha256(expected) !== sha256)) {
@@ -82,29 +84,4 @@ function fileUrl(value: unknown): string {
     throw new MetaMediaError('unavailable', 'Meta named a file address outside its own hosts')
   }
   return url.href
-}
-
-async function readAtMost(response: Response, maxBytes: number): Promise<Uint8Array> {
-  if (Number(response.headers.get('content-length')) > maxBytes) {
-    await response.body?.cancel()
-    throw tooLarge(maxBytes)
-  }
-  const chunks: Uint8Array[] = []
-  let size = 0
-  const reader = response.body?.getReader()
-  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
-    size += part.value.byteLength
-    if (size > maxBytes) {
-      await reader?.cancel()
-      throw tooLarge(maxBytes)
-    }
-    chunks.push(part.value)
-  }
-  const bytes = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return bytes
 }

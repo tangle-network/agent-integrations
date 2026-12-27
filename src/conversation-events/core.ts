@@ -41,8 +41,8 @@ export interface ConversationParticipant {
   id: string | null
   address: string | null
   displayName: string | null
-  /** Explicitly marks an unauthenticated email From address. An omitted status makes no claim. */
-  verificationStatus?: 'unverified'
+  /** Whether the mail service itself found an email From address to be real. An omitted status makes no claim. */
+  verificationStatus?: 'verified' | 'unverified'
 }
 
 export interface ConversationDestination {

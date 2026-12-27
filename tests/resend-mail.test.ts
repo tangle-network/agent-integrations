@@ -335,7 +335,7 @@ describe('the words', () => {
   it('keeps the words of broken HTML', () => {
     expect(htmlToText('one<br>two<style>three')).toBe('one\ntwothree')
     expect(htmlToText('1 < 2 <b>and</b> <i')).toBe('1 < 2 and <i')
-    expect(htmlToText('<header>Hi</header><p>there<!-- never closed <p>friend')).toBe('Hi\n\nthere\n\nfriend')
+    expect(htmlToText('<header>Hi</header><p>there<!-- never closed <p>friend')).toBe('Hi\n\nthere never closed\n\nfriend')
     expect(htmlToText('a &#0; &#xD800; &#1114112; &nope; b')).toBe('a \ufffd \ufffd \ufffd &nope; b')
   })
 

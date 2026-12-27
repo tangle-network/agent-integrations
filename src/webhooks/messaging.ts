@@ -35,10 +35,11 @@ function verifyStandardWebhook(rawBody: string, headers: WebhookHeaders, secret:
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false
   const key = Buffer.from(encoded, 'base64')
   if (key.length < 16 || key.toString('base64') !== encoded) return false
-  const expected = createHmac('sha256', key).update(`${id}.${timestamp}.${rawBody}`).digest('base64')
-  return signature.split(' ').some((part) => part.startsWith('v1,')
-    && part.slice(3).length === expected.length
-    && timingSafeEqual(Buffer.from(part.slice(3)), Buffer.from(expected)))
+  const expected = Buffer.from(createHmac('sha256', key).update(`${id}.${timestamp}.${rawBody}`).digest('base64'))
+  return signature.split(' ').some((part) => {
+    const given = Buffer.from(part.slice(3))
+    return part.startsWith('v1,') && given.length === expected.length && timingSafeEqual(given, expected)
+  })
 }
 
 /** Both Linq services use Standard Webhooks with a base64-decoded signing key. */
