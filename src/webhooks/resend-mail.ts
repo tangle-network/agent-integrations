@@ -159,6 +159,8 @@ function firstCopies(headers: unknown): Record<string, string> {
  * whether a signature held, and its own line says whose. The sender chooses some of that text, so the whole line must fit.
  */
 function signedBySender(headers: Record<string, string>, from: string): boolean {
+  // No honest line is this long, and a longer one could make these patterns slow.
+  if (string(headers.from).length > 2000 || string(headers['authentication-results']).length > 8000) return false
   const named = new Set(string(headers.from).replace(/"[^"]*"/g, '').toLowerCase().match(/[^\s<>,;]+@[^\s<>,;]+/g))
   const line = /^amazonses\.com;\s+spf=\w+\s+\([^()";]*\)\s+client-ip=[^\s;"]+;\s+envelope-from=[^\s;"]*;\s+helo=[^\s;"]+;((?:\s+dkim=\w+(?:\s+header\.i=[^\s;"]+)?;)+)\s+dmarc=\w+\s+header\.from=([^\s;"]+);?\s*$/
     .exec(string(headers['authentication-results']))

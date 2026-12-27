@@ -257,6 +257,7 @@ describe('whether the sender is real', () => {
     ['no policy, a result hidden in the return address', noPolicy, { 'authentication-results': line('attacker.example', { envelope: '"x; helo=y; dkim=pass header.i=@client.example;"@attacker.example' }) }, false],
     ['no policy, a result about another address', noPolicy, { 'authentication-results': line('client.example', { from: 'attacker.example' }) }, false],
     ['no policy, two addresses in From', noPolicy, { from: 'dana@client.example, eve@attacker.example', 'authentication-results': line('client.example') }, false],
+    ['no policy, a From made to be slow', noPolicy, { from: 'a'.repeat(400_000), 'authentication-results': line('client.example') }, false],
     ['no policy and no line', noPolicy, {}, false],
   ])('%s', async (_name, authentication, headers, real) => {
     const mail = load('reply')
