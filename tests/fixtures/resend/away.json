@@ -1,0 +1,13 @@
+{
+  "object": "email",
+  "id": "56761188-7520-42d8-8898-ff6fc54ce618",
+  "from": "dana@client.example",
+  "to": ["r-1@in.books.example"],
+  "created_at": "2026-12-22T20:30:00.894Z",
+  "subject": "Automatic reply: Your 2025 return",
+  "text": "I am away until January 5.",
+  "html": null,
+  "headers": { "Auto-Submitted": "auto-replied" },
+  "authentication": { "spf": "pass", "dkim": "pass", "dmarc": "pass" },
+  "attachments": []
+}
