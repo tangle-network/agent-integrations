@@ -296,7 +296,7 @@ describe('notices about mail we sent', () => {
   })
 
   it('hands over an event of any other kind instead of dropping it', async () => {
-    const event = { ...load('complained'), type: 'email.delivery_delayed' }
+    const event: Json = { ...load('complained'), type: 'email.delivery_delayed' }
     expect(await notice(event)).toEqual({ kind: 'other', id: 'msg_1', type: 'email.delivery_delayed', at: '2026-12-22T20:31:12.126Z', data: event.data })
     // A notice that names no message is still handed over.
     expect(await notice({ type: 'email.bounced', created_at: event.created_at, data: { to: [] } })).toMatchObject({ kind: 'other', type: 'email.bounced' })
