@@ -56,6 +56,12 @@ export function htmlToText(html: string): string {
     if (!found) failed.add(name)
     return found ? found.index : -1
   }
+  /** Where the tag at `open` ends, or -1. A `>` inside a quoted value does not end it. A quote that runs into the next tag was never closed, and then the first `>` counts. */
+  const tagEnd = (open: number) => {
+    const next = html.indexOf('<', open + 1)
+    for (const found of html.slice(open, next < 0 ? undefined : next).matchAll(/=\s*(?:"[^"]*"|'[^']*')|>/g)) if (found[0] === '>') return open + found.index
+    return html.indexOf('>', open)
+  }
   const tag = /<(\/?)([a-z][a-z\d:-]*)|<[!?]/iy
   while (at < html.length) {
     const open = html.indexOf('<', at)
@@ -69,7 +75,7 @@ export function htmlToText(html: string): string {
       at = end < 0 ? open + 4 : end + 3
       continue
     }
-    const end = html.indexOf('>', open)
+    const end = tagEnd(open)
     if (end < 0) { say(html.slice(open)); break }
     at = end + 1
     const name = found[2]?.toLowerCase() ?? '', closing = found[1] === '/'
@@ -84,7 +90,7 @@ export function htmlToText(html: string): string {
         filled = true
       }
       const href = closing ? undefined : /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(html.slice(open, Math.min(end, open + 4000)))?.slice(1).find(value => value !== undefined)
-      const url = href && decode(href).trim()
+      const url = href && decode(href).trim().replaceAll('<', '%3C').replaceAll('>', '%3E')
       link = url && /^https?:\/\/[^\s<>]+$/i.test(url) ? { href: url, shown: '' } : null
     } else if (BLOCKS.has(name)) {
       if (filled) flush()

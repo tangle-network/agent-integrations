@@ -337,12 +337,16 @@ describe('the words', () => {
     expect(htmlToText('one<br>two<style>three')).toBe('one\ntwothree')
     expect(htmlToText('1 < 2 <b>and</b> <i')).toBe('1 < 2 and <i')
     expect(htmlToText('<header>Hi</header><p>there<!-- never closed <p>friend')).toBe('Hi\n\nthere never closed\n\nfriend')
+    expect(htmlToText('<p title="2 > 1">Hello</p><p title=\'a>b\' data-x = "c>d">you</p>')).toBe('Hello\n\nyou')
+    expect(htmlToText('<a href="https://example.com/?filter=x>y">Approve</a>')).toBe('Approve (https://example.com/?filter=x%3Ey)')
+    expect(htmlToText('<p title="never closed>Hello</p><p title="closed">you</p>')).toBe('Hello\n\nyou')
+    expect(htmlToText("<p don't>it's</p> <b>fine</b>")).toBe("it's\n\nfine")
     expect(htmlToText('a &#0; &#xD800; &#1114112; &nope; b')).toBe('a \ufffd \ufffd \ufffd &nope; b')
   })
 
   it('takes no longer for a mail made to be slow', () => {
     const started = performance.now()
-    for (const part of ['<', '<!--', '<style>', '<blockquote>', '<a href="', '&', '<p>']) htmlToText(part.repeat(200_000))
+    for (const part of ['<', '<!--', '<style>', '<blockquote>', '<a href="', '<a b=">"', '="', '<a =\'', '&', '<p>']) htmlToText(part.repeat(200_000))
     for (const part of ['>\n', '\n', '> a\n\n', 'On 1\n', ' ']) mailWords(part.repeat(200_000))
     mailWords(`${'From: a@client.example\n'.repeat(200_000)}words of their own`)
     expect(performance.now() - started).toBeLessThan(8_000)
