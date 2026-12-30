@@ -1,0 +1,14 @@
+{
+  "object": "email",
+  "id": "56761188-7520-42d8-8898-ff6fc54ce618",
+  "from": "dana@client.example",
+  "to": ["r-1@in.books.example"],
+  "created_at": "2026-12-22T20:30:00.894Z",
+  "subject": "Re: Your 2025 return",
+  "text": null,
+  "html": "<html><head><title>Mail</title><style>p { color: red }</style></head><body><!-- hidden > note --><p>I&#8217;m sending it <b>Friday</b> &amp; not before. 5 &lt; 6 &amp;lt;b&amp;gt;</p><div>The plans are <a href=\"https://files.example/plans?a=1&amp;b=2\">here</a>.</div><table><tr><td>Total</td><td>&euro;40</td></tr><tr><td>Due</td><td>ma&ntilde;ana</td></tr></table><div>On Mon, Dec 21, 2026 at 9:00 AM Books wrote:</div><blockquote><div>Please send it.</div><blockquote>Older words.</blockquote></blockquote><div>Thanks</div></body></html>",
+  "headers": {},
+  "authentication": { "spf": "pass", "dkim": "pass", "dmarc": "pass" },
+  "message_id": "<reply-2@client.example>",
+  "attachments": []
+}

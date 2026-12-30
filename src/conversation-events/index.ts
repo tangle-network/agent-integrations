@@ -25,6 +25,8 @@ export interface ConversationEvent extends Omit<ExistingConversationEvent, 'prov
   isGroup?: boolean
   /** Historical or incomplete input is not a new automatic command. */
   historyOnly?: boolean
+  /** Email only: a machine wrote it, such as an out-of-office reply. */
+  automatic?: boolean
   /** What a WhatsApp message holds beyond its text. Only with `whatsappContent`. */
   content?: WhatsappContent
 }
