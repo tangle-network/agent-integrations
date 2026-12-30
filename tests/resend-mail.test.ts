@@ -344,6 +344,7 @@ describe('the words', () => {
     const started = performance.now()
     for (const part of ['<', '<!--', '<style>', '<blockquote>', '<a href="', '&', '<p>']) htmlToText(part.repeat(200_000))
     for (const part of ['>\n', '\n', '> a\n\n', 'On 1\n', ' ']) mailWords(part.repeat(200_000))
+    mailWords(`${'From: a@client.example\n'.repeat(200_000)}words of their own`)
     expect(performance.now() - started).toBeLessThan(8_000)
   })
 

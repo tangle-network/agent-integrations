@@ -104,7 +104,7 @@ const HEADING = /^\W*(from|sent|date|to|cc|subject|de|enviado( el)?|fecha|para|a
 const short = (line: string | undefined) => line !== undefined && line.length <= 400 ? line : ''
 
 /** How many lines from `at` a mail program wrote above a quote: "On Monday, Dana wrote:", which can wrap, or a From, Sent and Subject block. */
-function introduction(lines: string[], next: number[], at: number): number {
+function introduction(lines: string[], next: number[], headed: number[], at: number): number {
   for (let count = 1; count <= 3; count++) {
     const last = short(lines[at + count - 1]).trim()
     if (!last) break
@@ -115,8 +115,7 @@ function introduction(lines: string[], next: number[], at: number): number {
   }
   const first = SEPARATOR.test(short(lines[at])) ? next[at + 1]! : at
   if (!/^\W*(from|de)\W*:/i.test(short(lines[first]))) return first > at && first < lines.length ? first - at : 0
-  let end = first
-  while (HEADING.test(short(lines[end]))) end++
+  const end = headed[first]!
   return end - first >= 3 ? end - at : 0
 }
 
@@ -131,6 +130,9 @@ export function mailWords(text: string, sent: string[] = []): string {
   /** Where the first line with something on it is, from each one. */
   const next = new Array<number>(lines.length + 1).fill(lines.length)
   for (let at = lines.length - 1; at >= 0; at--) next[at] = lines[at] ? at : next[at + 1]!
+  /** Where the run of From, Sent and Subject lines from each one ends. Read once, or a mail full of them would be read again from every line. */
+  const headed = new Array<number>(lines.length + 1).fill(lines.length)
+  for (let at = lines.length - 1; at >= 0; at--) headed[at] = HEADING.test(short(lines[at])) ? headed[at + 1]! : at
   /** How many lines from each one repeat a whole line of ours, which the program may have wrapped. */
   const ours = lines.map((_, at) => {
     let all = ''
@@ -155,7 +157,7 @@ export function mailWords(text: string, sent: string[] = []): string {
   const kept: string[] = []
   let unmarked = false
   for (let at = 0; at < lines.length;) {
-    const line = lines[at]!, intro = introduction(lines, next, at), quote = next[at + intro]!
+    const line = lines[at]!, intro = introduction(lines, next, headed, at), quote = next[at + intro]!
     let skip = 0
     // What looks like a quote stays when nothing below it is known to be ours.
     if (intro && (marked(quote) || quote === lines.length || lastOurs >= quote)) {
