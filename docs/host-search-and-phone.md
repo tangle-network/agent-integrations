@@ -35,6 +35,40 @@ Protocol reference: `tangle-network/tangle-router` commit
 `8999a6a9a01d6c2872010e265327c207a73adbe9`, `app/v1/search/route.ts` and `lib/web-search.ts`.
 Requalify against the actual deployment; source compatibility is not live access.
 
+## Compare search providers
+
+When choosing a provider, pick fresh questions and name an expected source for each
+before looking at the results. [The example](../examples/compare-search.mjs) reports
+the first rank of that domain or a subdomain in the top five. This measures retrieval.
+It says nothing about an agent’s answer or the performance of a Sandbox harness.
+
+Save a private `questions.json` outside the repository. Choose provider IDs from the
+[Router catalog](https://router.tangle.tools/v1/search/config).
+
+```json
+{
+  "providers": ["brave", "you"],
+  "cases": [{ "query": "How does Node resolve package exports?", "domain": "nodejs.org" }]
+}
+```
+
+From the built package root, preview the request count without a key or network access.
+
+```sh
+node examples/compare-search.mjs < "$HOME/questions.json"
+```
+
+For an offline comparison, add a `responses` object to each case, keyed by provider
+ID with the full saved `/v1/search` JSON response as its value. Use responses from
+the same search settings and result limit. Run the same command with `--replay`.
+A missing or mismatched response stays unavailable. Replay never contacts Router.
+
+For a live comparison, use the questions alone, set `TANGLE_API_KEY` in the environment
+and add `--run`. This sends each query once per provider and can incur charges.
+Keep the output private. Each line names the question by position, starting at one.
+Compare hits and misses on the same questions. Report unavailable rows separately.
+They set a nonzero exit after the other providers finish. A null charge is unknown.
+
 ## Read a public page
 
 Install the package and import the reader from the existing search entrypoint.

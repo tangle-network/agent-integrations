@@ -419,6 +419,7 @@ Broad planning coverage is generated from
 
 Runnable examples live in [`examples/`](./examples):
 
+- [Compare search providers](./docs/host-search-and-phone.md#compare-search-providers) on the same questions, from saved results or live calls.
 - [`examples/basic-hub.ts`](./examples/basic-hub.ts) - catalog search,
   connection storage, capability issue, and action invocation.
 - [`examples/first-party-adapter.ts`](./examples/first-party-adapter.ts) -
