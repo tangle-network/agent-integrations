@@ -122,7 +122,8 @@ function connectionStatusCheck(connection: IntegrationConnection, now: () => Dat
   if (connection.status !== 'active') {
     return { id: 'connection-active', status: 'unhealthy', message: `Connection is ${connection.status}.` }
   }
-  if (connection.expiresAt && Date.parse(connection.expiresAt) <= now().getTime()) {
+  // With a secretRef the date is the access token's, and resolving the credentials renews it.
+  if (!connection.secretRef && connection.expiresAt && Date.parse(connection.expiresAt) <= now().getTime()) {
     return { id: 'connection-active', status: 'unhealthy', message: 'Connection credentials are expired.' }
   }
   return { id: 'connection-active', status: 'healthy', message: 'Connection is active.' }

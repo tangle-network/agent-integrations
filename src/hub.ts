@@ -262,7 +262,8 @@ export class IntegrationHub {
     if (connection.status !== 'active') {
       throw new IntegrationError(`Connection ${connection.id} is ${connection.status}.`, 'connection_not_active')
     }
-    if (connection.expiresAt && Date.parse(connection.expiresAt) <= this.now().getTime()) {
+    // With a secretRef the date is the access token's, and resolving the credentials renews it.
+    if (!connection.secretRef && connection.expiresAt && Date.parse(connection.expiresAt) <= this.now().getTime()) {
       throw new IntegrationError(`Connection ${connection.id} is expired.`, 'connection_not_active')
     }
   }
