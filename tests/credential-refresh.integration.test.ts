@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import {
   InMemoryConnectionStore,
   InMemoryIntegrationSecretStore,
@@ -10,6 +10,8 @@ import {
   createCredentialBackedAdapterProvider,
   refreshAccessToken,
   runIntegrationHealthcheck,
+  tiktok,
+  twitter,
   type ConnectorAdapter,
   type IntegrationConnection,
   type IntegrationSecretStore,
@@ -83,6 +85,7 @@ beforeAll(async () => {
   tokenUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/token`
 })
 afterAll(() => { server.close() })
+afterEach(() => { vi.unstubAllGlobals() })
 beforeEach(async () => {
   clock = start
   issued = 0
@@ -162,4 +165,25 @@ it('uses the tokens another process stored when that process redeemed the refres
   expect(resolved.map(({ credentials }) => credentials)).toMatchObject([{ accessToken: 'access-1' }, { accessToken: 'access-1' }])
   expect(secrets.get(secretRef)).toMatchObject({ refreshToken: 'refresh-1' })
   expect((await stored()).status).toBe('active')
+})
+
+// These two send their own token request instead of calling refreshAccessToken.
+it.each([
+  tiktok({ clientId: 'client', clientSecret: 'secret' }),
+  twitter({ clientId: 'client', clientSecret: 'secret' }),
+])('keeps a $manifest.kind connection through an outage of its token endpoint, and ends it on a refusal', async (adapter) => {
+  const send = fetch
+  vi.stubGlobal('fetch', (_providerUrl: string, init: RequestInit) => send(tokenUrl, init))
+  await connections.put({ ...await stored(), connectorId: adapter.manifest.kind })
+  const resolve = createConnectionCredentialResolver({ secrets, connections, adapters: [adapter], now })
+  clock += 2 * hour
+
+  outage = 503
+  await expect(resolve(await stored())).rejects.toThrow('503')
+  expect((await stored()).status).toBe('active')
+
+  outage = undefined
+  validRefreshToken = 'revoked-by-provider'
+  await expect(resolve(await stored())).rejects.toThrow('invalid_grant')
+  expect((await stored()).status).toBe('expired')
 })

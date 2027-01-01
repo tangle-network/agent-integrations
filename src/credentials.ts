@@ -461,7 +461,8 @@ function beginCredentialRevocation(
 /** An outage says nothing about the refresh token, so the connection stays active and the next call tries again. */
 function refreshMayRecover(error: Error): boolean {
   const failure = classifyConnectionFailure(error)
-  return failure === 'network' || failure === 'rate_limited' || /^OAuth refresh failed: 5\d\d\b/.test(error.message)
+  // Connectors name their token request differently, but all write "failed: <status>" before any text of the provider.
+  return failure === 'network' || failure === 'rate_limited' || /^[^:]*\bfailed: 5\d\d\b/.test(error.message)
 }
 
 function isExpiredOauth(credentials: ConnectorCredentials, now: () => Date): boolean {
