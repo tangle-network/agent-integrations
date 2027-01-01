@@ -282,9 +282,11 @@ describe('production integration primitives', () => {
     }
     let calls = 0
     const proceed = async () => {
-      calls += 1
-      if (calls === 1) throw new Error('provider unavailable')
-      return { ok: true, action: 'notes.create', output: calls }
+      const call = ++calls
+      // Without turns, all three calls would be in flight here.
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      if (call === 1) throw new Error('provider unavailable')
+      return { ok: true, action: 'notes.create', output: call }
     }
     const results = await Promise.allSettled([1, 2, 3].map(() => guard.invokeAction(ctx, proceed)))
     const saved = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
