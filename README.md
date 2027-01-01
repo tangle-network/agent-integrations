@@ -445,7 +445,10 @@ without obscuring the package contract.
   call time and keeps raw credentials in memory.
 - Write and destructive actions can require approval.
 - Approval records are bound to the subject, connection, connector, and action.
-- Default guards provide idempotency replay and same-key drift detection.
+- Default guards provide idempotency replay and same-key drift detection. Calls
+  that share a key take turns inside one process. Two processes can still both
+  run a first call, so pass the key on to the provider.
+- Approval and replay compare equal JSON input as equal, in any key order.
 - Invocation envelopes validate action/tool consistency, idempotency keys,
   metadata shape, known tools, and input size.
 - Webhook ingestion supports signature verification and provider-event dedupe.

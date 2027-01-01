@@ -5,7 +5,7 @@ import type {
 } from './core-types.js'
 import type { IntegrationAuditSink } from './audit.js'
 import { createIntegrationAuditEvent } from './audit.js'
-import { sha256Base64Url } from './web-crypto.js'
+import { hashJson, matchesJsonHash } from './web-crypto.js'
 
 export interface IntegrationIdempotencyRecord {
   key: string
@@ -47,6 +47,8 @@ export class DefaultIntegrationActionGuard implements IntegrationActionGuard {
   private readonly rateLimiter: IntegrationRateLimiter | undefined
   private readonly requireIdempotencyForMutations: boolean
   private readonly now: () => Date
+  /** The call now running under each idempotency key. */
+  private readonly running = new Map<string, { requestHash: string; done: Promise<void> }>()
 
   constructor(options: {
     idempotency?: IntegrationIdempotencyStore
@@ -74,24 +76,53 @@ export class DefaultIntegrationActionGuard implements IntegrationActionGuard {
         },
       }
     }
-    const requestHash = idempotencyKey && this.idempotency ? await hashRequest(ctx) : undefined
-    if (idempotencyKey && this.idempotency && requestHash) {
-      const existing = await this.idempotency.get(idempotencyKey)
-      if (existing) {
-        if (existing.requestHash !== requestHash) {
-          return {
-            ok: false,
-            action: ctx.request.action,
-            output: { idempotencyConflict: true, message: 'Idempotency key was reused with different integration input.' },
-          }
-        }
-        return {
-          ...existing.result,
-          metadata: { ...(existing.result.metadata ?? {}), idempotentReplay: true },
-        }
+    if (!idempotencyKey || !this.idempotency) return this.run(ctx, proceed)
+    const identity = requestIdentity(ctx)
+    const requestHash = await hashJson(identity)
+    // Calls with one key take turns. The next one then replays the saved result, or runs when nothing was saved.
+    let earlier = this.running.get(idempotencyKey)
+    while (earlier) {
+      if (earlier.requestHash !== requestHash) return idempotencyConflict(ctx)
+      await earlier.done
+      earlier = this.running.get(idempotencyKey)
+    }
+    const call = this.replayOrRun(ctx, proceed, idempotencyKey, this.idempotency, identity, requestHash)
+    const done = call.then(() => undefined, () => undefined)
+    this.running.set(idempotencyKey, { requestHash, done })
+    try {
+      return await call
+    } finally {
+      this.running.delete(idempotencyKey)
+    }
+  }
+
+  private async replayOrRun(
+    ctx: IntegrationGuardContext,
+    proceed: () => Promise<IntegrationActionResult>,
+    key: string,
+    store: IntegrationIdempotencyStore,
+    identity: unknown,
+    requestHash: string,
+  ): Promise<IntegrationActionResult> {
+    const existing = await store.get(key)
+    if (existing) {
+      if (!await matchesJsonHash(existing.requestHash, identity)) return idempotencyConflict(ctx)
+      return {
+        ...existing.result,
+        metadata: { ...(existing.result.metadata ?? {}), idempotentReplay: true },
       }
     }
+    return this.run(ctx, proceed, async (result) => {
+      await store.put({ key, requestHash, result, createdAt: this.now().toISOString() })
+    })
+  }
 
+  private async run(
+    ctx: IntegrationGuardContext,
+    proceed: () => Promise<IntegrationActionResult>,
+    save?: (result: IntegrationActionResult) => Promise<void>,
+  ): Promise<IntegrationActionResult> {
+    const idempotencyKey = ctx.request.idempotencyKey
     if (ctx.request.dryRun && ctx.action?.risk !== 'read') {
       const result: IntegrationActionResult = {
         ok: true,
@@ -99,7 +130,7 @@ export class DefaultIntegrationActionGuard implements IntegrationActionGuard {
         output: { dryRun: true },
         metadata: { dryRun: true },
       }
-      await this.writeIdempotency(idempotencyKey, requestHash, result)
+      await save?.(result)
       return result
     }
 
@@ -115,7 +146,7 @@ export class DefaultIntegrationActionGuard implements IntegrationActionGuard {
     try {
       const result = await proceed()
       if (result.ok) {
-        await this.writeIdempotency(idempotencyKey, requestHash, result)
+        await save?.(result)
       }
       await this.audit?.record(createIntegrationAuditEvent({
         type: result.ok ? 'action.invoked' : 'action.failed',
@@ -149,23 +180,22 @@ export class DefaultIntegrationActionGuard implements IntegrationActionGuard {
       throw error
     }
   }
-
-  private async writeIdempotency(key: string | undefined, requestHash: string | undefined, result: IntegrationActionResult): Promise<void> {
-    if (!key || !this.idempotency || !requestHash) return
-    await this.idempotency.put({
-      key,
-      requestHash,
-      result,
-      createdAt: this.now().toISOString(),
-    })
-  }
 }
 
-async function hashRequest(ctx: IntegrationGuardContext): Promise<string> {
-  return sha256Base64Url(JSON.stringify({
+/** What one idempotency key stands for: the same action on the same connection with equal input. */
+function requestIdentity(ctx: IntegrationGuardContext): unknown {
+  return {
     connectionId: ctx.connection.id,
     action: ctx.request.action,
     input: ctx.request.input ?? null,
     dryRun: ctx.request.dryRun ?? false,
-  }))
+  }
+}
+
+function idempotencyConflict(ctx: IntegrationGuardContext): IntegrationActionResult {
+  return {
+    ok: false,
+    action: ctx.request.action,
+    output: { idempotencyConflict: true, message: 'Idempotency key was reused with different integration input.' },
+  }
 }

@@ -6,6 +6,19 @@ export async function sha256Base64Url(value: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(digest))
 }
 
+/** Whether a stored hash belongs to `value`. Through 1.0.17 this package hashed keys in the order they were written. */
+export async function matchesJsonHash(hash: unknown, value: unknown): Promise<boolean> {
+  return hash === await hashJson(value) || hash === await sha256Base64Url(JSON.stringify(value))
+}
+
+/** One hash for equal JSON values, in whatever order their keys were written. */
+export function hashJson(value: unknown): Promise<string> {
+  return sha256Base64Url(JSON.stringify(value, (_key, child) =>
+    child && typeof child === 'object' && !Array.isArray(child)
+      ? Object.fromEntries(Object.entries(child).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : child))
+}
+
 export function createWebCryptoUuid(): string {
   const crypto = requireWebCrypto()
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import type {
   IntegrationActor,
   IntegrationApprovalRequest,
@@ -8,6 +7,7 @@ import type {
 } from './index.js'
 import type { IntegrationAuditSink } from './audit.js'
 import { createIntegrationAuditEvent } from './audit.js'
+import { hashJson, matchesJsonHash } from './web-crypto.js'
 
 export type IntegrationApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired'
 
@@ -91,7 +91,7 @@ export class ApprovalBackedPolicyEngine implements IntegrationPolicyEngine {
       status: 'pending',
       requestedAt,
       expiresAt,
-      metadata: { ...(decision.metadata ?? {}), inputHash: approvalInputHash(ctx.request.input) },
+      metadata: { ...(decision.metadata ?? {}), inputHash: await hashJson(ctx.request.input ?? null) },
     }
     await this.store.put(record)
     await this.audit?.record(createIntegrationAuditEvent({
@@ -119,7 +119,7 @@ export class ApprovalBackedPolicyEngine implements IntegrationPolicyEngine {
       await this.store.put({ ...record, status: 'expired' })
       return undefined
     }
-    if (!approvalMatches(record, ctx)) return undefined
+    if (!await approvalMatches(record, ctx)) return undefined
     return record
   }
 }
@@ -163,14 +163,14 @@ export async function resolveIntegrationApproval(input: {
   return next
 }
 
-function approvalMatches(record: IntegrationApprovalRecord, ctx: IntegrationGuardContext & { subject: IntegrationActor }): boolean {
+async function approvalMatches(record: IntegrationApprovalRecord, ctx: IntegrationGuardContext & { subject: IntegrationActor }): Promise<boolean> {
   return record.request.connectionId === ctx.connection.id
     && record.request.providerId === ctx.connection.providerId
     && record.request.connectorId === ctx.connection.connectorId
     && record.request.action === ctx.request.action
     && record.request.actor.type === ctx.subject.type
     && record.request.actor.id === ctx.subject.id
-    && record.metadata?.inputHash === approvalInputHash(ctx.request.input)
+    && await matchesJsonHash(record.metadata?.inputHash, ctx.request.input ?? null)
 }
 
 function matchesFilter(record: IntegrationApprovalRecord, filter: IntegrationApprovalFilter): boolean {
@@ -180,8 +180,4 @@ function matchesFilter(record: IntegrationApprovalRecord, filter: IntegrationApp
   if (filter.action && record.request.action !== filter.action) return false
   if (filter.actor && (record.request.actor.type !== filter.actor.type || record.request.actor.id !== filter.actor.id)) return false
   return true
-}
-
-function approvalInputHash(input: unknown): string {
-  return createHash('sha256').update(JSON.stringify(input ?? null)).digest('base64url')
 }
