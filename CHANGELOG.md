@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.18
+
+- Give the test connector its health check
+- Keep TikTok and X connections active through an outage of their token endpoint
+- Keep a connection usable after its access token expires
+- Compare approval and replay input in any key order, and let calls with one key take turns
+- Show how to compare search providers on the same questions
+- Read an email that arrives at an app with one call (#484)
+
 ## 1.0.17
 
 - Export isTemplateValue, so Hub can refuse a value before it queues the send (#482)
