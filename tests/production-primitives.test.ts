@@ -208,6 +208,120 @@ describe('production integration primitives', () => {
     expect(mutations).toBe(1)
   })
 
+  it('treats equal input in another key order as the same request, and runs one of two calls that share a key', async () => {
+    const written: unknown[] = []
+    let arrived!: () => void
+    let finish!: () => void
+    const started = new Promise<void>((resolve) => { arrived = resolve })
+    const allowed = new Promise<void>((resolve) => { finish = resolve })
+    const approvals = new InMemoryIntegrationApprovalStore()
+    const idempotency = new InMemoryIntegrationIdempotencyStore()
+    const store = new InMemoryConnectionStore()
+    const hub = new IntegrationHub({
+      providers: [createConnectorAdapterProvider({
+        adapters: [{
+          ...notesAdapter,
+          async executeMutation(invocation) {
+            written.push(invocation.args)
+            arrived()
+            await allowed
+            return { status: 'committed', data: invocation.args, committedAt: 1, idempotentReplay: false }
+          },
+        }],
+        resolveDataSource: (connection) => sourceFor(connection.id),
+      })],
+      store,
+      capabilitySecret: 'secret',
+      guard: new DefaultIntegrationActionGuard({ idempotency, requireIdempotencyForMutations: true }),
+      policy: new ApprovalBackedPolicyEngine({ base: createDefaultIntegrationPolicyEngine(), store: approvals }),
+    })
+    await store.put(activeConnection('conn_notes'))
+    const capability = await hub.issueCapability({
+      subject: sandbox,
+      connectionId: 'conn_notes',
+      scopes: [],
+      allowedActions: ['notes.create'],
+      ttlMs: 60_000,
+    })
+    const create = (input: unknown, idempotencyKey: string, approvalId?: string) =>
+      hub.invokeWithCapability(capability.token, {
+        action: 'notes.create',
+        input,
+        idempotencyKey,
+        ...(approvalId ? { metadata: { approvalId } } : {}),
+      })
+    const input = { title: 'Launch', tags: [{ name: 'a', rank: 1 }] }
+    const reordered = { tags: [{ rank: 1, name: 'a' }], title: 'Launch' }
+
+    await create(input, 'write')
+    const approvalId = approvals.list({ status: 'pending' })[0]!.id
+    await resolveIntegrationApproval({ store: approvals, approvalId, approved: true, resolvedBy: owner })
+    // A reordered list is another request, so this approval does not cover it.
+    expect(await create({ ...input, tags: [{ name: 'b', rank: 1 }] }, 'other', approvalId)).toMatchObject({
+      output: { approvalRequired: true },
+    })
+
+    const first = create(reordered, 'write', approvalId)
+    await started
+    const second = create(input, 'write', approvalId)
+    expect(await create({ title: 'Different' }, 'write', approvalId)).toMatchObject({
+      ok: false,
+      output: { idempotencyConflict: true },
+    })
+    finish()
+    expect(await first).toMatchObject({ ok: true })
+    expect(await second).toMatchObject({ ok: true, metadata: { idempotentReplay: true } })
+    expect(written).toEqual([reordered])
+  })
+
+  it('runs the next call with the same key when the one before it failed', async () => {
+    const guard = new DefaultIntegrationActionGuard({ idempotency: new InMemoryIntegrationIdempotencyStore() })
+    const ctx = {
+      connection: activeConnection('conn_notes'),
+      request: { connectionId: 'conn_notes', action: 'notes.create', input: { title: 'A' }, idempotencyKey: 'retry' },
+    }
+    let calls = 0
+    const proceed = async () => {
+      calls += 1
+      if (calls === 1) throw new Error('provider unavailable')
+      return { ok: true, action: 'notes.create', output: calls }
+    }
+    const results = await Promise.allSettled([1, 2, 3].map(() => guard.invokeAction(ctx, proceed)))
+    const saved = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+    expect(saved.map((result) => result.output)).toEqual([2, 2])
+    expect(saved.filter((result) => result.metadata?.idempotentReplay)).toHaveLength(1)
+    expect(calls).toBe(2)
+  })
+
+  it('still accepts the hashes that 1.0.17 stored', async () => {
+    const input = { title: 'Launch', body: 'Text' }
+    const earlier = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url')
+    const idempotency = new InMemoryIntegrationIdempotencyStore()
+    idempotency.put({
+      key: 'saved',
+      requestHash: earlier({ connectionId: 'conn_notes', action: 'notes.create', input, dryRun: false }),
+      result: { ok: true, action: 'notes.create', output: 'saved' },
+      createdAt: '2026-12-31T00:00:00.000Z',
+    })
+    const approvals = new InMemoryIntegrationApprovalStore()
+    const policy = new ApprovalBackedPolicyEngine({ base: createDefaultIntegrationPolicyEngine(), store: approvals })
+    const ctx = {
+      connection: activeConnection('conn_notes'),
+      request: { connectionId: 'conn_notes', action: 'notes.create', input, idempotencyKey: 'saved' },
+      action: { id: 'notes.create', title: 'Create', risk: 'write' as const, requiredScopes: [], dataClass: 'private' as const },
+      subject: sandbox,
+    }
+    const replay = await new DefaultIntegrationActionGuard({ idempotency })
+      .invokeAction(ctx, async () => { throw new Error('must not run again') })
+    expect(replay).toMatchObject({ output: 'saved', metadata: { idempotentReplay: true } })
+
+    await policy.decide(ctx)
+    const pending = approvals.list()[0]!
+    approvals.put({ ...pending, status: 'approved', metadata: { inputHash: earlier(input) } })
+    const approved = { ...ctx, request: { ...ctx.request, metadata: { approvalId: pending.id } } }
+    expect(await policy.decide(approved)).toMatchObject({ decision: 'allow' })
+  })
+
   it('guards idempotency, dry-run mutations, and audit records', async () => {
     let calls = 0
     const audit = new InMemoryIntegrationAuditStore()
