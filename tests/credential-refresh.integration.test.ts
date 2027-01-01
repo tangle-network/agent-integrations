@@ -62,6 +62,9 @@ const notes: ConnectorAdapter = {
     usedTokens.push(source.credentials.kind === 'oauth2' ? source.credentials.accessToken : '')
     return { data: [], fetchedAt: clock }
   },
+  async test() {
+    return { ok: true }
+  },
   async refreshToken(credentials) {
     if (credentials.kind !== 'oauth2') throw new Error('unexpected credentials')
     const tokens = await refreshAccessToken({
