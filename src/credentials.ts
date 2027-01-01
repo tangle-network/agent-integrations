@@ -1,4 +1,5 @@
 import { createConnectorAdapterProvider, type ConnectorAdapterProviderOptions } from './adapter-provider.js'
+import { classifyConnectionFailure } from './connection-failure.js'
 import type {
   ConnectorAdapter,
   ConnectorCredentials,
@@ -161,7 +162,7 @@ export async function resolveConnectionCredentials(input: IntegrationConnection,
     const err = error instanceof Error ? error : new Error('Credential refresh failed.')
     if (err instanceof CredentialRefreshRevokedError) throw err
     await options.markConnectionError?.(input, err)
-    if (options.connections) {
+    if (options.connections && !refreshMayRecover(err)) {
       await options.connections.put({
         ...input,
         status: 'expired',
@@ -214,7 +215,15 @@ function acquireCredentialRefresh(input: {
       )
     }
     if (!isExpiredOauth(latest, input.now)) return latest
-    const refreshed = await input.refreshToken(latest)
+    let refreshed: ConnectorCredentials
+    try {
+      refreshed = await input.refreshToken(latest)
+    } catch (error) {
+      // Another process may have used this refresh token first. Then its result is already stored.
+      const stored = await input.secrets.get(input.secretRef)
+      if (stored && !isExpiredOauth(stored, input.now)) return stored
+      throw error
+    }
     if (flight.cancelled) throw new CredentialRefreshRevokedError()
     await input.secrets.put(input.secretRef, refreshed)
     if (flight.cancelled) {
@@ -447,6 +456,12 @@ function beginCredentialRevocation(
     else revocations?.delete(key)
     if (revocations?.size === 0) credentialRevocations.delete(secrets)
   }
+}
+
+/** An outage says nothing about the refresh token, so the connection stays active and the next call tries again. */
+function refreshMayRecover(error: Error): boolean {
+  const failure = classifyConnectionFailure(error)
+  return failure === 'network' || failure === 'rate_limited' || /^OAuth refresh failed: 5\d\d\b/.test(error.message)
 }
 
 function isExpiredOauth(credentials: ConnectorCredentials, now: () => Date): boolean {

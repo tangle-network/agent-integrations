@@ -168,7 +168,7 @@ configured factories plus catalog-only declarations that cannot execute.
 | `createIntegrationWorkflowRuntime` | Installs trigger workflows and dispatches normalized provider events. |
 | `ApprovalBackedPolicyEngine` | Persists approval requests and allows approved invocations to resume. |
 | `DefaultIntegrationActionGuard` | Adds idempotency replay, dry-run mutation handling, rate-limit hooks, and audit events. |
-| `createConnectionCredentialResolver` | Resolves secret refs into in-memory connector credentials and refreshes expired OAuth credentials. |
+| `createConnectionCredentialResolver` | Resolves secret refs into in-memory connector credentials and refreshes expired OAuth credentials. An outage of the token endpoint leaves the connection active; a refused refresh token marks it `expired`. |
 | `runIntegrationHealthchecks` | Checks connection status, registry executability, scope shape, and optional live provider tests. |
 | `receiveIntegrationWebhook` | Verifies inbound webhooks, dedupes provider events, and dispatches normalized trigger events. |
 | `buildIntegrationBridgeEnvironment` | Encodes scoped sandbox capabilities for sandbox processes or executor-style CLIs. |
